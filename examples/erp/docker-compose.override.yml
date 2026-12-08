@@ -1,0 +1,22 @@
+# Coloque na raiz do seu ERP (ambiente de teste/staging) para conectar ao CodeGuard sem acoplar repositórios.
+services:
+  erp-api:
+    environment:
+      - CODEGUARD_ENABLED=true
+      - CODEGUARD_DAEMON_URL=http://codeguard-daemon:8787/events
+      - CODEGUARD_COMMIT_SHA=${GIT_SHA:-HEAD}
+
+  codeguard-daemon:
+    build: ../codeguard-agent
+    ports:
+      - "8787:8787"
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+      - .:/workspace/repo:ro
+    environment:
+      - CODEGUARD_REPO_PATH=/workspace/repo
+      - CODEGUARD_SCOPE_FILE=/workspace/repo/agent-scope.yaml
+      - LLM_MODEL=${LLM_MODEL:-anthropic/claude-3-7-sonnet-20250219}
+      - ANTHROPIC_API_KEY=${ANTHROPIC_API_KEY:-}
+      - OPENAI_API_KEY=${OPENAI_API_KEY:-}
+      - GITHUB_TOKEN=${GITHUB_TOKEN:-}

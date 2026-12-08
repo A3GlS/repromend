@@ -1,0 +1,137 @@
+import asyncio
+import json
+import os
+import traceback
+import uuid
+from collections.abc import Awaitable, Callable
+from pathlib import Path
+from typing import Any
+from urllib.parse import parse_qsl
+
+import httpx
+
+from codeguard.schemas.events import ErrorEvent, RequestContext, StackFrame
+from codeguard.sdk.sanitizer import build_fingerprint, normalize_path, redact_value
+
+ASGIApp = Callable[
+    [dict[str, Any], Callable[..., Awaitable[Any]], Callable[..., Awaitable[Any]]],
+    Awaitable[None],
+]
+
+
+class CodeGuardMiddleware:
+    def __init__(
+        self,
+        app: ASGIApp,
+        daemon_url: str | None = None,
+        app_root: str | Path | None = None,
+        environment: str = "staging",
+        commit_sha: str | None = None,
+        redact_fields: list[str] | None = None,
+        max_body_bytes: int = 16_384,
+        enabled: bool | None = None,
+    ) -> None:
+        self.app = app
+        self.daemon_url = daemon_url or os.getenv(
+            "CODEGUARD_DAEMON_URL", "http://localhost:8787/events"
+        )
+        self.app_root = Path(app_root or os.getcwd()).resolve()
+        self.environment = environment
+        self.commit_sha = commit_sha or os.getenv("CODEGUARD_COMMIT_SHA", "HEAD")
+        self.redact_fields = set(redact_fields or [])
+        self.max_body_bytes = max_body_bytes
+        self.enabled = (
+            enabled
+            if enabled is not None
+            else os.getenv("CODEGUARD_ENABLED", "false").lower() == "true"
+        )
+        self._background_tasks: set[asyncio.Task[None]] = set()
+
+    async def __call__(self, scope: dict[str, Any], receive: Any, send: Any) -> None:
+        if not self.enabled or scope["type"] != "http":
+            await self.app(scope, receive, send)
+            return
+
+        cached_body = bytearray()
+
+        async def receive_with_capture() -> dict[str, Any]:
+            message = await receive()
+            if message["type"] == "http.request" and len(cached_body) < self.max_body_bytes:
+                chunk = message.get("body", b"")
+                remaining = self.max_body_bytes - len(cached_body)
+                cached_body.extend(chunk[:remaining])
+            return message
+
+        try:
+            await self.app(scope, receive_with_capture, send)
+        except Exception as exc:
+            event = self._build_event(exc, scope, bytes(cached_body))
+            self._dispatch_async(event)
+            raise
+
+    def _build_event(self, exc: Exception, scope: dict[str, Any], raw_body: bytes) -> ErrorEvent:
+        tb_entries = traceback.extract_tb(exc.__traceback__)
+        frames = [
+            StackFrame(
+                filename=normalize_path(entry.filename, self.app_root),
+                lineno=entry.lineno or 0,
+                function=entry.name,
+                code_line=entry.line,
+            )
+            for entry in tb_entries
+        ]
+
+        app_frames = [
+            f
+            for f in frames
+            if not f.filename.startswith("/") and "site-packages" not in f.filename
+        ]
+        fallback = StackFrame(filename="unknown", lineno=0, function="unknown")
+        culprit = app_frames[-1] if app_frames else (frames[-1] if frames else fallback)
+
+        headers = {
+            k.decode("latin-1"): v.decode("latin-1") for k, v in scope.get("headers", [])
+        }
+        query_params = dict(parse_qsl(scope.get("query_string", b"").decode("latin-1")))
+
+        parsed_body: Any = None
+        if raw_body:
+            try:
+                parsed_body = json.loads(raw_body.decode("utf-8"))
+            except (UnicodeDecodeError, json.JSONDecodeError):
+                parsed_body = raw_body.decode("utf-8", errors="replace")
+
+        request_ctx = RequestContext(
+            method=scope.get("method", "UNKNOWN"),
+            path=scope.get("path", "/"),
+            query_params=redact_value(query_params, self.redact_fields),
+            headers=redact_value(headers, self.redact_fields),
+            body=redact_value(parsed_body, self.redact_fields),
+        )
+
+        exc_type = type(exc).__name__
+        return ErrorEvent(
+            event_id=uuid.uuid4().hex,
+            fingerprint=build_fingerprint(exc_type, culprit.filename, culprit.function),
+            environment=self.environment,
+            commit_sha=self.commit_sha,
+            exception_type=exc_type,
+            exception_message=str(exc),
+            culprit_file=culprit.filename,
+            culprit_function=culprit.function,
+            frames=frames,
+            request=request_ctx,
+        )
+
+    def _dispatch_async(self, event: ErrorEvent) -> None:
+        task = asyncio.create_task(self._send_event(event))
+        self._background_tasks.add(task)
+        task.add_done_callback(self._background_tasks.discard)
+
+    async def _send_event(self, event: ErrorEvent) -> None:
+        try:
+            async with httpx.AsyncClient(timeout=2.0) as client:
+                await client.post(self.daemon_url, json=event.model_dump(mode="json"))
+        except Exception:
+            # Falha no daemon jamais pode afetar a estabilidade da aplicação alvo
+            return

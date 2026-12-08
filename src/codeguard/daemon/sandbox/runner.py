@@ -1,0 +1,216 @@
+import shutil
+import subprocess
+import tempfile
+import time
+import uuid
+from pathlib import Path
+
+import docker
+from docker.errors import APIError, NotFound
+from docker.models.containers import Container
+from docker.models.networks import Network
+
+from codeguard.schemas.config import AgentScopeConfig, PostgresServiceConfig, SandboxConfig
+from codeguard.schemas.events import CommandExecution, SandboxResult
+
+
+class SandboxRunner:
+    def __init__(self, repo_path: str | Path) -> None:
+        self.repo_path = Path(repo_path).resolve()
+        self.client = docker.from_env()
+
+    def run_validation(
+        self,
+        sandbox_cfg: SandboxConfig,
+        agent_cfg: AgentScopeConfig,
+        commit_sha: str = "HEAD",
+        patches: dict[str, str] | None = None,
+        extra_test_command: str | None = None,
+    ) -> SandboxResult:
+        """
+        Clona o commit exato em diretório temporário, aplica patches opcionais,
+        sobe Postgres em tmpfs + container isolado e executa setup, lint e testes.
+        """
+        run_id = uuid.uuid4().hex[:10]
+        workspace = Path(tempfile.mkdtemp(prefix=f"codeguard-{run_id}-"))
+        network: Network | None = None
+        pg_container: Container | None = None
+        app_container: Container | None = None
+        executions: list[CommandExecution] = []
+
+        try:
+            self._prepare_workspace(workspace, commit_sha, patches or {})
+
+            # Rede interna: permite app <-> postgres sem saída para internet
+            network = self.client.networks.create(
+                name=f"cg-net-{run_id}",
+                driver="bridge",
+                internal=not sandbox_cfg.network_access,
+            )
+
+            env_vars: dict[str, str] = {"PYTHONUNBUFFERED": "1"}
+
+            if sandbox_cfg.postgres:
+                pg = sandbox_cfg.postgres
+                pg_host = f"cg-pg-{run_id}"
+                pg_container = self._start_postgres(pg_host, network.name, pg)
+                self._wait_postgres_ready(pg_container, pg.user, pg.db)
+                env_vars["DATABASE_URL"] = (
+                    f"postgresql+psycopg://{pg.user}:{pg.password}@{pg_host}:5432/{pg.db}"
+                )
+
+            app_container = self.client.containers.run(
+                image=sandbox_cfg.base_image,
+                command="sleep infinity",
+                detach=True,
+                name=f"cg-app-{run_id}",
+                network=network.name,
+                working_dir="/workspace",
+                volumes={str(workspace): {"bind": "/workspace", "mode": "rw"}},
+                environment=env_vars,
+                mem_limit=sandbox_cfg.mem_limit,
+                nano_cpus=int(sandbox_cfg.cpu_cores * 1_000_000_000),
+                pids_limit=128,
+                cap_drop=["ALL"],
+            )
+
+            # 1. Setup (migrations + seed de mocks)
+            for cmd in sandbox_cfg.setup_commands:
+                result = self._exec(app_container, cmd)
+                executions.append(result)
+                if result.exit_code != 0:
+                    return SandboxResult(
+                        run_id=run_id,
+                        success=False,
+                        failed_stage="setup",
+                        executions=executions,
+                    )
+
+            # 2. Lint estático do escopo
+            if agent_cfg.lint_command:
+                result = self._exec(app_container, agent_cfg.lint_command)
+                executions.append(result)
+                if result.exit_code != 0:
+                    return SandboxResult(
+                        run_id=run_id,
+                        success=False,
+                        failed_stage="lint",
+                        executions=executions,
+                    )
+
+            # 3. Teste de reprodução (se fornecido) + unitários + contrato
+            test_stages: list[tuple[str, str]] = []
+            if extra_test_command:
+                test_stages.append(("repro", extra_test_command))
+            test_stages.append(("unit", agent_cfg.test_commands.unit))
+            if agent_cfg.test_commands.contract:
+                test_stages.append(("contract", agent_cfg.test_commands.contract))
+
+            for stage, cmd in test_stages:
+                result = self._exec(app_container, cmd)
+                executions.append(result)
+                if result.exit_code != 0:
+                    return SandboxResult(
+                        run_id=run_id,
+                        success=False,
+                        failed_stage=stage,
+                        executions=executions,
+                    )
+
+            return SandboxResult(run_id=run_id, success=True, executions=executions)
+
+        finally:
+            self._cleanup(app_container, pg_container, network, workspace)
+
+    def _prepare_workspace(
+        self,
+        workspace: Path,
+        commit_sha: str,
+        patches: dict[str, str],
+    ) -> None:
+        subprocess.run(
+            ["git", "clone", "--quiet", str(self.repo_path), str(workspace)],
+            check=True,
+        )
+        subprocess.run(
+            ["git", "-C", str(workspace), "checkout", "--quiet", commit_sha],
+            check=True,
+        )
+        for rel_path, content in patches.items():
+            target = (workspace / rel_path).resolve()
+            if not str(target).startswith(str(workspace.resolve())):
+                raise ValueError(f"Tentativa de escrita fora do workspace: {rel_path}")
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_text(content, encoding="utf-8")
+
+    def _start_postgres(
+        self,
+        name: str,
+        network_name: str,
+        pg: PostgresServiceConfig,
+    ) -> Container:
+        tmpfs_cfg = {"/var/lib/postgresql/data": f"rw,size={pg.tmpfs_size}"} if pg.tmpfs else None
+        return self.client.containers.run(
+            image=pg.image,
+            detach=True,
+            name=name,
+            network=network_name,
+            environment={
+                "POSTGRES_DB": pg.db,
+                "POSTGRES_USER": pg.user,
+                "POSTGRES_PASSWORD": pg.password,
+            },
+            tmpfs=tmpfs_cfg,
+            mem_limit="512m",
+        )
+
+    def _wait_postgres_ready(
+        self,
+        pg_container: Container,
+        user: str,
+        db: str,
+        timeout: int = 20,
+    ) -> None:
+        deadline = time.monotonic() + timeout
+        while time.monotonic() < deadline:
+            exit_code, _ = pg_container.exec_run(f"pg_isready -U {user} -d {db}")
+            if exit_code == 0:
+                return
+            time.sleep(0.3)
+        raise TimeoutError("Postgres efêmero não ficou pronto dentro do limite de tempo.")
+
+    def _exec(self, container: Container, command: str) -> CommandExecution:
+        started = time.monotonic()
+        exit_code, output = container.exec_run(
+            cmd=["sh", "-lc", command],
+            demux=True,
+        )
+        duration = round(time.monotonic() - started, 3)
+        raw_out, raw_err = output or (b"", b"")
+        return CommandExecution(
+            command=command,
+            exit_code=exit_code,
+            stdout=(raw_out or b"").decode("utf-8", errors="replace"),
+            stderr=(raw_err or b"").decode("utf-8", errors="replace"),
+            duration_seconds=duration,
+        )
+
+    def _cleanup(
+        self,
+        app_container: Container | None,
+        pg_container: Container | None,
+        network: Network | None,
+        workspace: Path,
+    ) -> None:
+        for container in (app_container, pg_container):
+            if container is not None:
+                try:
+                    container.remove(force=True)
+                except (NotFound, APIError):
+                    pass
+        if network is not None:
+            try:
+                network.remove()
+            except (NotFound, APIError):
+                pass
+        shutil.rmtree(workspace, ignore_errors=True)

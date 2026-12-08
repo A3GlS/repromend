@@ -1,0 +1,21 @@
+__pycache__/
+*.py[cod]
+*$py.class
+.venv/
+venv/
+ENV/
+dist/
+build/
+*.egg-info/
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+.coverage
+htmlcov/
+
+# Estado local, bancos e segredos (nunca commitar antes de tornar o repo público)
+.env
+.env.*
+!.env.example
+.codeguard/state.db
+.codeguard/*.log

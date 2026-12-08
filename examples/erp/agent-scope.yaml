@@ -1,0 +1,38 @@
+version: 1
+
+sandbox:
+  base_image: "erp-sandbox:test"
+  network_access: false
+  mem_limit: "1g"
+  cpu_cores: 1.0
+  timeout_seconds: 120
+  postgres:
+    image: "postgres:16-alpine"
+    tmpfs: true
+    tmpfs_size: "256m"
+    db: "erp_test"
+    user: "test"
+    password: "test"
+  setup_commands:
+    - "alembic upgrade head"
+    - "python scripts/seed_mock.py"
+
+agents:
+  - name: "estoque-guardian"
+    owner_paths:
+      - "app/modules/estoque/**"
+    read_only_context:
+      - "app/modules/pedidos/schemas.py"
+      - "app/modules/produtos/models.py"
+      - "app/core/database.py"
+    test_commands:
+      repro_dir: "tests/estoque/regressions"
+      unit: "pytest tests/estoque -x -q"
+      contract: "pytest tests/integration/test_pedido_estoque.py -x -q"
+    lint_command: "ruff check app/modules/estoque"
+    guardrails:
+      max_iterations: 4
+      max_files_modified: 3
+      cooldown_minutes: 20
+      require_repro_test: true
+      auto_merge: false
