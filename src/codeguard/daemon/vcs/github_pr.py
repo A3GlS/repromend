@@ -1,3 +1,6 @@
+# SPDX-License-Identifier: MIT
+# Copyright (c) 2026 Vitor Alberto Boarreto
+
 """Integração VCS com PyGithub para abertura de Pull Requests auditáveis."""
 
 import os

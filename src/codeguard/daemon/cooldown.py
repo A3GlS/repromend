@@ -1,3 +1,6 @@
+# SPDX-License-Identifier: MIT
+# Copyright (c) 2026 Vitor Alberto Boarreto
+
 import sqlite3
 from datetime import UTC, datetime, timedelta
 from pathlib import Path

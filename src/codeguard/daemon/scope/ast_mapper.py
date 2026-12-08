@@ -1,3 +1,6 @@
+# SPDX-License-Identifier: MIT
+# Copyright (c) 2026 Vitor Alberto Boarreto
+
 import ast
 from dataclasses import dataclass
 from fnmatch import fnmatch

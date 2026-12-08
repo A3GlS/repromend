@@ -88,3 +88,11 @@ app.add_middleware(
 - [Arquitetura Técnica (v0.2)](docs/ARCHITECTURE.md)
 - [Benchmark no ERP Piloto (5 Cases)](docs/ERP_BENCHMARK_CASES.md)
 - [Roadmap Master e Índice de Etapas Posteriores](docs/ROADMAP.md)
+
+---
+
+## Autor e Licença
+
+Criado e mantido por **Vitor Alberto Boarreto** — [@Boarreto](https://github.com/Boarreto).
+
+Distribuído sob a licença **MIT**. Consulte o arquivo [LICENSE](LICENSE) para mais detalhes.
