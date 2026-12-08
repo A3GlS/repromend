@@ -13,9 +13,12 @@ build/
 .coverage
 htmlcov/
 
-# Estado local, bancos e segredos (nunca commitar antes de tornar o repo público)
+# Estado local, bancos, eventos capturados e segredos
 .env
 .env.*
 !.env.example
 .codeguard/state.db
+.codeguard/events/
+.codeguard/outcomes/
+.codeguard/pr_drafts/
 .codeguard/*.log

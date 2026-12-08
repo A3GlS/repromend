@@ -41,12 +41,3 @@ O mercado open-source hoje é fragmentado: quem monitora produção (HolmesGPT, 
 
 O posicionamento claro do **CodeGuard Agent** é:
 > **"O Sentry Autofix / Datadog Bits Code open-source, self-hosted e agnóstico, estruturado como Code Owners autônomos por módulo."**
-
----
-
-## 5. Por que Começar por Python (v0.1)
-
-- **AST nativa (`ast`):** mapeamento de classes, funções, assinaturas e imports sem dependências pesadas no MVP.
-- **Captura cirúrgica de runtime:** Middleware ASGI puro em FastAPI/Starlette captura stack trace e contexto HTTP sanitizado sem depender de plataformas pagas.
-- **Feedback sub-segundo:** `ruff` + `pytest` dentro de containers pré-construídos permitem iterar correções em poucos segundos.
-- **Contratos tipados:** Pydantic v2 força o LLM a respeitar schemas rígidos em cada fase da máquina de estados.

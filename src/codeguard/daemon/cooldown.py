@@ -26,7 +26,10 @@ class CooldownStore:
         now = datetime.now(UTC)
         with sqlite3.connect(self.db_path) as conn:
             row = conn.execute(
-                "SELECT last_triggered_at, occurrences FROM incident_cooldowns WHERE fingerprint = ?",
+                (
+                    "SELECT last_triggered_at, occurrences "
+                    "FROM incident_cooldowns WHERE fingerprint = ?"
+                ),
                 (fingerprint,),
             ).fetchone()
 
@@ -41,7 +44,9 @@ class CooldownStore:
 
             conn.execute(
                 """
-                INSERT INTO incident_cooldowns (fingerprint, agent_name, last_triggered_at, occurrences)
+                INSERT INTO incident_cooldowns (
+                    fingerprint, agent_name, last_triggered_at, occurrences
+                )
                 VALUES (?, ?, ?, 1)
                 ON CONFLICT(fingerprint) DO UPDATE SET
                     last_triggered_at = excluded.last_triggered_at

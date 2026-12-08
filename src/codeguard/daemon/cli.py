@@ -1,8 +1,15 @@
+import os
 from pathlib import Path
+from typing import Annotated
 
 import typer
 import uvicorn
 
+from codeguard.daemon.orchestrator.loop import HealingOrchestrator
+from codeguard.daemon.sandbox.runner import SandboxRunner
+from codeguard.daemon.scope.ast_mapper import build_scope_context, match_agent_for_file
+from codeguard.daemon.storage import EventStore
+from codeguard.daemon.vcs.github_pr import GitHubPRCreator
 from codeguard.schemas.config import load_scope_config
 
 app = typer.Typer(help="CodeGuard Agent CLI — guardião autônomo de debug por módulo.")
@@ -41,19 +48,20 @@ agents:
 
 
 @app.command()
-def init(output: Path = Path("agent-scope.yaml")) -> None:
+def init(output: Path | None = None) -> None:
+    target = output or Path("agent-scope.yaml")
     """Gera um arquivo agent-scope.yaml inicial."""
-    if output.exists():
-        typer.echo(f"Arquivo já existe: {output}", err=True)
+    if target.exists():
+        typer.echo(f"Arquivo já existe: {target}", err=True)
         raise typer.Exit(code=1)
-    output.write_text(DEFAULT_SCOPE_TEMPLATE, encoding="utf-8")
-    typer.echo(f"Criado {output} com sucesso.")
+    target.write_text(DEFAULT_SCOPE_TEMPLATE, encoding="utf-8")
+    typer.echo(f"Criado {target} com sucesso.")
 
 
 @app.command("validate-config")
-def validate_config(path: Path = Path("agent-scope.yaml")) -> None:
+def validate_config(path: Path | None = None) -> None:
     """Valida a sintaxe e os contratos do agent-scope.yaml."""
-    cfg = load_scope_config(path)
+    cfg = load_scope_config(path or Path("agent-scope.yaml"))
     typer.echo(f"Configuração válida: {len(cfg.agents)} agente(s) configurado(s).")
 
 
@@ -61,3 +69,109 @@ def validate_config(path: Path = Path("agent-scope.yaml")) -> None:
 def serve(host: str = "0.0.0.0", port: int = 8787, reload: bool = False) -> None:
     """Inicia o daemon HTTP de ingestão de eventos."""
     uvicorn.run("codeguard.daemon.api:app", host=host, port=port, reload=reload)
+
+
+@app.command()
+def smoke(
+    repo_path: Annotated[
+        Path, typer.Argument(help="Caminho do repositório alvo (ex: seu ERP)")
+    ],
+    scope_file: Annotated[
+        Path | None, typer.Option(help="Caminho customizado para agent-scope.yaml")
+    ] = None,
+    agent_name: Annotated[
+        str | None, typer.Option(help="Nome do agente a testar")
+    ] = None,
+) -> None:
+    """Executa smoke test na sandbox Docker + Postgres tmpfs sem chamar LLM."""
+    resolved_repo = repo_path.resolve()
+    cfg_path = scope_file or (resolved_repo / "agent-scope.yaml")
+    config = load_scope_config(cfg_path)
+
+    agent = (
+        next((a for a in config.agents if a.name == agent_name), None)
+        if agent_name
+        else config.agents[0]
+    )
+    if agent is None:
+        typer.echo(f"Agente não encontrado: {agent_name}", err=True)
+        raise typer.Exit(code=1)
+
+    typer.echo(f"Executando smoke test na sandbox para '{agent.name}'...")
+    runner = SandboxRunner(resolved_repo)
+    result = runner.run_validation(sandbox_cfg=config.sandbox, agent_cfg=agent, commit_sha="HEAD")
+
+    typer.echo(
+        f"Run ID: {result.run_id} | Sucesso: {result.success} | Etapa falha: {result.failed_stage}"
+    )
+    for step in result.executions:
+        typer.echo(f"\n$ {step.command} (exit={step.exit_code}, {step.duration_seconds}s)")
+        if step.stdout:
+            typer.echo(step.stdout[:1000])
+        if step.stderr:
+            typer.echo(f"STDERR: {step.stderr[:1000]}")
+
+    if not result.success:
+        raise typer.Exit(code=1)
+
+
+@app.command()
+def replay(
+    event_file: Annotated[
+        str, typer.Argument(help="Caminho do JSON do evento ou event_id salvo")
+    ],
+    repo_path: Annotated[
+        Path | None, typer.Option(help="Caminho do repositório alvo")
+    ] = None,
+    scope_file: Annotated[
+        Path | None, typer.Option(help="Caminho para agent-scope.yaml")
+    ] = None,
+    model: Annotated[
+        str | None, typer.Option(help="Modelo LiteLLM a usar")
+    ] = None,
+    state_dir: Annotated[
+        Path | None, typer.Option(help="Diretório de estado local")
+    ] = None,
+    open_pr: Annotated[
+        bool, typer.Option(help="Abre PR real no GitHub em vez de salvar rascunho")
+    ] = False,
+) -> None:
+    """Reexecuta localmente um ErrorEvent salvo para depurar prompts e correções."""
+    resolved_repo = (repo_path or Path(os.getenv("CODEGUARD_REPO_PATH", "."))).resolve()
+    resolved_state = state_dir or Path(os.getenv("CODEGUARD_STATE_DIR", ".codeguard"))
+    resolved_model = model or os.getenv("LLM_MODEL", "anthropic/claude-3-7-sonnet-20250219")
+    cfg_path = scope_file or (resolved_repo / "agent-scope.yaml")
+    config = load_scope_config(cfg_path)
+
+    store = EventStore(resolved_state)
+    event = store.load_event(event_file)
+    agent = match_agent_for_file(event.culprit_file, config)
+
+    if agent is None:
+        typer.echo(f"Arquivo '{event.culprit_file}' fora de qualquer owner_paths.", err=True)
+        raise typer.Exit(code=1)
+
+    typer.echo(
+        f"Replay do incidente {event.event_id} no agente '{agent.name}' "
+        f"(modelo={resolved_model})..."
+    )
+    context = build_scope_context(resolved_repo, agent, event.culprit_file)
+    runner = SandboxRunner(resolved_repo)
+    orchestrator = HealingOrchestrator(
+        model=resolved_model, runner=runner, repo_path=resolved_repo
+    )
+
+    outcome = orchestrator.heal(event=event, sandbox_cfg=config.sandbox, context=context)
+    typer.echo(f"Resultado: status={outcome.status} | iterações={outcome.iterations_used}")
+
+    pr_result = None
+    if outcome.status == "fixed":
+        pr_creator = GitHubPRCreator(
+            dry_run=not open_pr, drafts_dir=resolved_state / "pr_drafts"
+        )
+        pr_result = pr_creator.create_fix_pr(agent.name, event, outcome)
+        typer.echo(pr_result.message)
+    elif outcome.last_stderr:
+        typer.echo(outcome.last_stderr[:1500])
+
+    store.save_outcome(event.event_id, agent.name, outcome, pr_result)

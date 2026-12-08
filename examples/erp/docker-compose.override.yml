@@ -16,7 +16,11 @@ services:
     environment:
       - CODEGUARD_REPO_PATH=/workspace/repo
       - CODEGUARD_SCOPE_FILE=/workspace/repo/agent-scope.yaml
+      - CODEGUARD_STATE_DIR=/app/.codeguard
       - LLM_MODEL=${LLM_MODEL:-anthropic/claude-3-7-sonnet-20250219}
       - ANTHROPIC_API_KEY=${ANTHROPIC_API_KEY:-}
       - OPENAI_API_KEY=${OPENAI_API_KEY:-}
       - GITHUB_TOKEN=${GITHUB_TOKEN:-}
+      - GITHUB_REPO=${GITHUB_REPO:-}
+      - GITHUB_BASE_BRANCH=${GITHUB_BASE_BRANCH:-main}
+      - CODEGUARD_PR_DRY_RUN=${CODEGUARD_PR_DRY_RUN:-false}

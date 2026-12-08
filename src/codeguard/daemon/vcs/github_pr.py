@@ -1,7 +1,31 @@
-"""Módulo de integração VCS para abertura de Pull Requests auditáveis (v0.2)."""
+"""Integração VCS com PyGithub para abertura de Pull Requests auditáveis."""
+
+import os
+from pathlib import Path
+
+from pydantic import BaseModel
 
 from codeguard.daemon.orchestrator.loop import HealingOutcome
 from codeguard.schemas.events import ErrorEvent
+
+
+class PRResult(BaseModel):
+    created: bool
+    dry_run: bool = False
+    branch_name: str
+    pr_url: str | None = None
+    pr_number: int | None = None
+    draft_path: str | None = None
+    message: str
+
+
+def build_branch_name(agent_name: str, event: ErrorEvent) -> str:
+    safe_agent = "".join(c if c.isalnum() or c in "-_" else "-" for c in agent_name.lower())
+    return f"codeguard/{safe_agent}/{event.fingerprint[:8]}-{event.event_id[:6]}"
+
+
+def build_pr_title(agent_name: str, event: ErrorEvent) -> str:
+    return f"fix({agent_name}): resolve {event.exception_type} in {event.culprit_function}"
 
 
 def build_pr_description(agent_name: str, event: ErrorEvent, outcome: HealingOutcome) -> str:
@@ -21,3 +45,132 @@ def build_pr_description(agent_name: str, event: ErrorEvent, outcome: HealingOut
         "*Validado em sandbox Docker isolada (rede interna + Postgres efêmero). "
         "Revisão humana obrigatória (`auto_merge: false`).*\n"
     )
+
+
+class GitHubPRCreator:
+    def __init__(
+        self,
+        token: str | None = None,
+        repo_full_name: str | None = None,
+        base_branch: str | None = None,
+        dry_run: bool | None = None,
+        drafts_dir: str | Path = ".codeguard/pr_drafts",
+    ) -> None:
+        self.token = token if token is not None else os.getenv("GITHUB_TOKEN")
+        self.repo_full_name = (
+            repo_full_name if repo_full_name is not None else os.getenv("GITHUB_REPO")
+        )
+        self.base_branch = base_branch or os.getenv("GITHUB_BASE_BRANCH", "main")
+        self.dry_run = (
+            dry_run
+            if dry_run is not None
+            else os.getenv("CODEGUARD_PR_DRY_RUN", "false").lower() == "true"
+        )
+        self.drafts_dir = Path(drafts_dir)
+
+    def create_fix_pr(
+        self,
+        agent_name: str,
+        event: ErrorEvent,
+        outcome: HealingOutcome,
+    ) -> PRResult:
+        branch_name = build_branch_name(agent_name, event)
+        title = build_pr_title(agent_name, event)
+        body = build_pr_description(agent_name, event, outcome)
+
+        if outcome.status != "fixed" or not outcome.patches:
+            return PRResult(
+                created=False,
+                dry_run=self.dry_run,
+                branch_name=branch_name,
+                message=f"PR ignorado: outcome.status='{outcome.status}' sem patches válidos.",
+            )
+
+        if self.dry_run or not self.token or not self.repo_full_name:
+            draft_file = self._write_local_draft(event.event_id, branch_name, title, body, outcome)
+            reason = (
+                "Modo dry-run ativo."
+                if self.dry_run
+                else "GITHUB_TOKEN ou GITHUB_REPO não configurados."
+            )
+            return PRResult(
+                created=False,
+                dry_run=True,
+                branch_name=branch_name,
+                draft_path=str(draft_file),
+                message=f"{reason} Rascunho salvo localmente em {draft_file}.",
+            )
+
+        from github import Auth, Github, GithubException, UnknownObjectException
+
+        gh = Github(auth=Auth.Token(self.token))
+        repo = gh.get_repo(self.repo_full_name)
+
+        base_ref = repo.get_git_ref(f"heads/{self.base_branch}")
+        repo.create_git_ref(ref=f"refs/heads/{branch_name}", sha=base_ref.object.sha)
+
+        for rel_path, content in sorted(outcome.patches.items()):
+            clean_path = Path(rel_path).as_posix().lstrip("./")
+            commit_msg = f"fix({agent_name}): update {clean_path} for incident {event.event_id[:8]}"
+            try:
+                existing = repo.get_contents(clean_path, ref=branch_name)
+                if isinstance(existing, list):
+                    raise ValueError(f"Caminho aponta para diretório no GitHub: {clean_path}")
+                repo.update_file(
+                    path=clean_path,
+                    message=commit_msg,
+                    content=content,
+                    sha=existing.sha,
+                    branch=branch_name,
+                )
+            except UnknownObjectException:
+                repo.create_file(
+                    path=clean_path,
+                    message=commit_msg,
+                    content=content,
+                    branch=branch_name,
+                )
+
+        pr = repo.create_pull(
+            title=title,
+            body=body,
+            head=branch_name,
+            base=self.base_branch,
+        )
+
+        try:
+            pr.add_to_labels("codeguard", "automated-fix")
+        except GithubException:
+            # Labels opcionais não devem falhar a abertura do PR
+            pass
+
+        return PRResult(
+            created=True,
+            dry_run=False,
+            branch_name=branch_name,
+            pr_url=pr.html_url,
+            pr_number=pr.number,
+            message=f"Pull Request #{pr.number} aberto com sucesso.",
+        )
+
+    def _write_local_draft(
+        self,
+        event_id: str,
+        branch_name: str,
+        title: str,
+        body: str,
+        outcome: HealingOutcome,
+    ) -> Path:
+        self.drafts_dir.mkdir(parents=True, exist_ok=True)
+        draft_path = self.drafts_dir / f"pr_{event_id}.md"
+        sections = [
+            f"# {title}",
+            f"**Branch sugerida:** `{branch_name}`",
+            "",
+            body,
+            "## Conteúdo dos Patches Validados",
+        ]
+        for rel_path, content in sorted(outcome.patches.items()):
+            sections.append(f"\n### `{rel_path}`\n```python\n{content}\n```")
+        draft_path.write_text("\n".join(sections), encoding="utf-8")
+        return draft_path

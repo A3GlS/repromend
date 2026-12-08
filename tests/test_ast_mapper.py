@@ -1,0 +1,42 @@
+from pathlib import Path
+
+from codeguard.daemon.scope.ast_mapper import build_scope_context, extract_public_signatures
+from codeguard.schemas.config import AgentScopeConfig, TestCommandsConfig
+
+
+def test_extract_public_signatures_strips_function_bodies(tmp_path: Path) -> None:
+    sample = tmp_path / "contracts.py"
+    sample.write_text(
+        "from decimal import Decimal\n\n"
+        "class PedidoSchema:\n"
+        "    def calcular_total(self, qtd: int, preco: Decimal) -> Decimal:\n"
+        "        segredo_interno = qtd * preco\n"
+        "        return segredo_interno\n",
+        encoding="utf-8",
+    )
+
+    sigs = extract_public_signatures(sample)
+    assert "from decimal import Decimal" in sigs
+    assert "class PedidoSchema:" in sigs
+    assert "def calcular_total(self, qtd: int, preco: Decimal) -> Decimal: ..." in sigs
+    assert "segredo_interno" not in sigs
+
+
+def test_build_scope_context_reads_memory_and_scope(tmp_path: Path) -> None:
+    mod_dir = tmp_path / "app" / "modules" / "estoque"
+    mod_dir.mkdir(parents=True)
+    (mod_dir / "service.py").write_text("def baixar():\n    return 1\n", encoding="utf-8")
+
+    mem_dir = tmp_path / ".codeguard" / "memory"
+    mem_dir.mkdir(parents=True)
+    (mem_dir / "estoque-guardian.md").write_text("- Nunca permitir saldo < 0\n", encoding="utf-8")
+
+    agent = AgentScopeConfig(
+        name="estoque-guardian",
+        owner_paths=["app/modules/estoque/**"],
+        test_commands=TestCommandsConfig(unit="pytest tests/estoque"),
+    )
+
+    bundle = build_scope_context(tmp_path, agent, "app/modules/estoque/service.py")
+    assert "app/modules/estoque/service.py" in bundle.scope_files
+    assert "Nunca permitir saldo < 0" in bundle.module_memory

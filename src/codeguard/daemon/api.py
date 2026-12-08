@@ -1,6 +1,7 @@
 import logging
 import os
 from pathlib import Path
+from typing import Any
 
 from fastapi import BackgroundTasks, FastAPI
 
@@ -8,6 +9,8 @@ from codeguard.daemon.cooldown import CooldownStore
 from codeguard.daemon.orchestrator.loop import HealingOrchestrator
 from codeguard.daemon.sandbox.runner import SandboxRunner
 from codeguard.daemon.scope.ast_mapper import build_scope_context, match_agent_for_file
+from codeguard.daemon.storage import EventStore
+from codeguard.daemon.vcs.github_pr import GitHubPRCreator
 from codeguard.schemas.config import load_scope_config
 from codeguard.schemas.events import ErrorEvent
 
@@ -15,10 +18,12 @@ logger = logging.getLogger("codeguard.daemon")
 
 REPO_PATH = Path(os.getenv("CODEGUARD_REPO_PATH", "/workspace/repo")).resolve()
 SCOPE_FILE = Path(os.getenv("CODEGUARD_SCOPE_FILE", str(REPO_PATH / "agent-scope.yaml")))
+STATE_DIR = Path(os.getenv("CODEGUARD_STATE_DIR", ".codeguard"))
 LLM_MODEL = os.getenv("LLM_MODEL", "anthropic/claude-3-7-sonnet-20250219")
 
-app = FastAPI(title="CodeGuard Daemon", version="0.1.0")
-cooldown_store = CooldownStore(os.getenv("CODEGUARD_STATE_DB", ".codeguard/state.db"))
+app = FastAPI(title="CodeGuard Daemon", version="0.2.0")
+cooldown_store = CooldownStore(STATE_DIR / "state.db")
+event_store = EventStore(STATE_DIR)
 
 
 def _run_healing_job(event: ErrorEvent) -> None:
@@ -32,18 +37,36 @@ def _run_healing_job(event: ErrorEvent) -> None:
     orchestrator = HealingOrchestrator(model=LLM_MODEL, runner=runner, repo_path=REPO_PATH)
 
     outcome = orchestrator.heal(event=event, sandbox_cfg=config.sandbox, context=context)
+
+    pr_result = None
+    if outcome.status == "fixed":
+        pr_creator = GitHubPRCreator(drafts_dir=STATE_DIR / "pr_drafts")
+        pr_result = pr_creator.create_fix_pr(agent.name, event, outcome)
+
+    event_store.save_outcome(
+        event_id=event.event_id,
+        agent_name=agent.name,
+        outcome=outcome,
+        pr_info=pr_result,
+    )
     logger.info(
-        "Incidente %s (%s) finalizado: status=%s iterações=%d",
+        "Incidente %s (%s) finalizado: status=%s iterações=%d pr=%s",
         event.event_id,
         agent.name,
         outcome.status,
         outcome.iterations_used,
+        pr_result.pr_url if pr_result and pr_result.pr_url else "draft/none",
     )
 
 
 @app.get("/health")
 def health() -> dict[str, str]:
-    return {"status": "ok"}
+    return {"status": "ok", "version": "0.2.0"}
+
+
+@app.get("/incidents")
+def list_incidents(limit: int = 20) -> dict[str, list[dict[str, Any]]]:
+    return {"incidents": event_store.list_recent_outcomes(limit=limit)}
 
 
 @app.post("/events", status_code=202)
@@ -62,5 +85,6 @@ def ingest_event(event: ErrorEvent, background_tasks: BackgroundTasks) -> dict[s
     if not allowed:
         return {"status": "deduplicated", "agent": agent.name}
 
+    event_store.save_event(event)
     background_tasks.add_task(_run_healing_job, event)
     return {"status": "queued", "agent": agent.name, "event_id": event.event_id}
