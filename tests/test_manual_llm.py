@@ -6,9 +6,9 @@ from typing import Any
 
 import pytest
 
-from codeguard.daemon.orchestrator import loop
-from codeguard.daemon.orchestrator.loop import HealingOrchestrator, ReproTestProposal
-from codeguard.daemon.orchestrator.manual_llm import ManualLLMExchange, is_manual_model
+from repromend.daemon.orchestrator import loop
+from repromend.daemon.orchestrator.loop import HealingOrchestrator, ReproTestProposal
+from repromend.daemon.orchestrator.manual_llm import ManualLLMExchange, is_manual_model
 
 VALID = {"test_filename": "test_repro.py", "test_code": "def test(): 1/0", "rationale": "x"}
 

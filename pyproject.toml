@@ -3,7 +3,7 @@ requires = ["hatchling"]
 build-backend = "hatchling.build"
 
 [project]
-name = "codeguard-agent"
+name = "repromend"
 version = "0.2.0"
 description = "Open-source scoped real-time debugging agent with self-healing Pull Requests"
 readme = "README.md"
@@ -39,15 +39,15 @@ dev = [
 ]
 
 [project.urls]
-Homepage = "https://github.com/Boarreto/codeguard-agent"
-Repository = "https://github.com/Boarreto/codeguard-agent"
-Issues = "https://github.com/Boarreto/codeguard-agent/issues"
+Homepage = "https://github.com/Boarreto/repromend"
+Repository = "https://github.com/Boarreto/repromend"
+Issues = "https://github.com/Boarreto/repromend/issues"
 
 [project.scripts]
-codeguard = "codeguard.daemon.cli:app"
+repromend = "repromend.daemon.cli:app"
 
 [tool.hatch.build.targets.wheel]
-packages = ["src/codeguard"]
+packages = ["src/repromend"]
 
 [tool.pytest.ini_options]
 pythonpath = ["src"]

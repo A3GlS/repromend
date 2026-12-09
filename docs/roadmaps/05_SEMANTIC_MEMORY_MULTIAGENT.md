@@ -1,7 +1,7 @@
 # Roadmap Etapa 5 (v0.7.0) — Memória Semântica e Coordenação Multi-Agente
 
 ## 1. Objetivo
-Evoluir o conhecimento do agente de um arquivo Markdown plano (`.codeguard/memory/<agente>.md`) para uma **memória semântica estruturada** e permitir que agentes de módulos vizinhos (ex.: `estoque` e `pedidos`) coordenem diagnósticos quando um bug cruza a fronteira entre domínios.
+Evoluir o conhecimento do agente de um arquivo Markdown plano (`.repromend/memory/<agente>.md`) para uma **memória semântica estruturada** e permitir que agentes de módulos vizinhos (ex.: `estoque` e `pedidos`) coordenem diagnósticos quando um bug cruza a fronteira entre domínios.
 
 ---
 

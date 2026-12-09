@@ -1,7 +1,7 @@
 from pathlib import Path
 
-from codeguard.daemon.scope.ast_mapper import build_scope_context, extract_public_signatures
-from codeguard.schemas.config import AgentScopeConfig, TestCommandsConfig
+from repromend.daemon.scope.ast_mapper import build_scope_context, extract_public_signatures
+from repromend.schemas.config import AgentScopeConfig, TestCommandsConfig
 
 
 def test_extract_public_signatures_strips_function_bodies(tmp_path: Path) -> None:
@@ -43,7 +43,7 @@ def test_build_scope_context_reads_memory_and_scope(tmp_path: Path) -> None:
     )
     assert "app/modules/estoque/service.py" in bundle.scope_files
     assert "Nunca permitir saldo < 0" in bundle.module_memory
-    assert not (tmp_path / ".codeguard").exists()
+    assert not (tmp_path / ".repromend").exists()
 
 
 def test_culprit_file_always_in_scope_and_first(tmp_path: Path) -> None:

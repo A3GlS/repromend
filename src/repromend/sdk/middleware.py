@@ -13,8 +13,8 @@ from urllib.parse import parse_qsl
 
 import httpx
 
-from codeguard.schemas.events import ErrorEvent, RequestContext, StackFrame
-from codeguard.sdk.sanitizer import build_fingerprint, normalize_path, redact_value
+from repromend.schemas.events import ErrorEvent, RequestContext, StackFrame
+from repromend.sdk.sanitizer import build_fingerprint, normalize_path, redact_value
 
 ASGIApp = Callable[
     [dict[str, Any], Callable[..., Awaitable[Any]], Callable[..., Awaitable[Any]]],
@@ -22,7 +22,7 @@ ASGIApp = Callable[
 ]
 
 
-class CodeGuardMiddleware:
+class ReproMendMiddleware:
     def __init__(
         self,
         app: ASGIApp,
@@ -36,17 +36,17 @@ class CodeGuardMiddleware:
     ) -> None:
         self.app = app
         self.daemon_url = daemon_url or os.getenv(
-            "CODEGUARD_DAEMON_URL", "http://localhost:8787/events"
+            "REPROMEND_DAEMON_URL", "http://localhost:8787/events"
         )
         self.app_root = Path(app_root or os.getcwd()).resolve()
         self.environment = environment
-        self.commit_sha = commit_sha or os.getenv("CODEGUARD_COMMIT_SHA", "HEAD")
+        self.commit_sha = commit_sha or os.getenv("REPROMEND_COMMIT_SHA", "HEAD")
         self.redact_fields = set(redact_fields or [])
         self.max_body_bytes = max_body_bytes
         self.enabled = (
             enabled
             if enabled is not None
-            else os.getenv("CODEGUARD_ENABLED", "false").lower() == "true"
+            else os.getenv("REPROMEND_ENABLED", "false").lower() == "true"
         )
         self._background_tasks: set[asyncio.Task[None]] = set()
 

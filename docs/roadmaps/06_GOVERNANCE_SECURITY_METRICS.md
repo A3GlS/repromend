@@ -1,7 +1,7 @@
 # Roadmap Etapa 6 (v1.0.0) — Governança, Orçamento, Métricas e Hardening Enterprise
 
 ## 1. Objetivo
-Preparar o **CodeGuard Agent** para uso contínuo em produção por equipes reais, com controle previsível de custos de LLM, observabilidade completa do próprio agente, defesa ativa contra *prompt injection* e empacotamento oficial v1.0.
+Preparar o **ReproMend** para uso contínuo em produção por equipes reais, com controle previsível de custos de LLM, observabilidade completa do próprio agente, defesa ativa contra *prompt injection* e empacotamento oficial v1.0.
 
 ---
 
@@ -36,7 +36,7 @@ Preparar o **CodeGuard Agent** para uso contínuo em produção por equipes reai
 - [ ] **6.2 Validador Semântico de Segurança de Diff:** Criar analisador AST pós-patch que bloqueia chamadas perigosas (`eval`, `subprocess`, remoção de decorators de auth, `pytest.mark.skip`).
 - [ ] **6.3 Trilha de Auditoria Imutável:** Registrar cada decisão do agente (prompts sanitizados, diffs tentados, outputs da sandbox, custo) para auditoria técnica.
 - [ ] **6.4 Exportador Prometheus + Dashboard:** Expor métricas operacionais e criar dashboard Grafana pronto em `examples/observability/`.
-- [ ] **6.5 Release v1.0.0 & Publicação:** Publicar pacotes oficiais no PyPI (`codeguard-agent`) e Docker Hub / GHCR, com documentação versionada e CI/CD completo no GitHub Actions.
+- [ ] **6.5 Release v1.0.0 & Publicação:** Publicar pacotes oficiais no PyPI (`repromend`) e Docker Hub / GHCR, com documentação versionada e CI/CD completo no GitHub Actions.
 
 ---
 
@@ -49,4 +49,4 @@ Preparar o **CodeGuard Agent** para uso contínuo em produção por equipes reai
 ## 6. Critérios de Pronto (Definition of Done)
 - [ ] Tentativa simulada de *prompt injection* via payload HTTP malicioso (ex.: pedindo para executar comando shell ou modificar `auth`) é neutralizada pelo validador de diff e pela sandbox sem rede.
 - [ ] Circuit breaker interrompe execuções exatamente ao atingir o orçamento configurado.
-- [ ] Pacote publicado e instalável via `pip install codeguard-agent` com imagem Docker oficial assinada.
+- [ ] Pacote publicado e instalável via `pip install repromend` com imagem Docker oficial assinada.

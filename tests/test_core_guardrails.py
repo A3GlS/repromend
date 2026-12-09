@@ -1,14 +1,14 @@
 from pathlib import Path
 
-from codeguard.daemon.orchestrator.loop import HealingOrchestrator
-from codeguard.daemon.scope.ast_mapper import match_agent_for_file
-from codeguard.schemas.config import (
+from repromend.daemon.orchestrator.loop import HealingOrchestrator
+from repromend.daemon.scope.ast_mapper import match_agent_for_file
+from repromend.schemas.config import (
     AgentScopeConfig,
     GuardrailsConfig,
     ScopeFileConfig,
     TestCommandsConfig,
 )
-from codeguard.sdk.sanitizer import build_fingerprint, redact_value
+from repromend.sdk.sanitizer import build_fingerprint, redact_value
 
 
 def test_redact_nested_sensitive_fields() -> None:
@@ -48,7 +48,7 @@ def test_scope_routing_and_guardrail_blocks_out_of_scope_edits() -> None:
     assert match_agent_for_file("app/modules/financeiro/fatura.py", cfg) is None
 
     orchestrator = HealingOrchestrator(
-        model="mock", runner=None, state_dir=Path(".codeguard")  # type: ignore[arg-type]
+        model="mock", runner=None, state_dir=Path(".repromend")  # type: ignore[arg-type]
     )
 
     assert (

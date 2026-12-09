@@ -1,6 +1,6 @@
 from pathlib import Path
 
-from codeguard.daemon.cooldown import CooldownStore
+from repromend.daemon.cooldown import CooldownStore
 
 
 def test_cooldown_deduplicates_within_window(tmp_path: Path) -> None:

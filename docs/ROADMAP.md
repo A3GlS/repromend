@@ -1,4 +1,4 @@
-# Roadmap Master — CodeGuard Agent
+# Roadmap Master — ReproMend
 
 Este documento separa a **Fase Inicial (MVP completo em Python)** — já concluída em código na v0.2.0 — das **6 Etapas Posteriores** que levam o projeto da validação em ERP piloto até uma plataforma open-source completa de código auto-gerenciável.
 
@@ -8,18 +8,18 @@ Este documento separa a **Fase Inicial (MVP completo em Python)** — já conclu
 
 | Entrega | Status | Arquivos principais |
 | :--- | :--- | :--- |
-| Contratos Pydantic v2 (`agent-scope.yaml` e eventos) | Concluído | `src/codeguard/schemas/config.py`, `events.py` |
-| SDK Middleware ASGI + Sanitização PII + Fingerprint | Concluído | `src/codeguard/sdk/middleware.py`, `sanitizer.py` |
-| Ingestão FastAPI + Cooldown SQLite + EventStore | Concluído | `src/codeguard/daemon/api.py`, `cooldown.py`, `storage.py` |
-| Roteamento de Escopo e Extração AST | Concluído | `src/codeguard/daemon/scope/ast_mapper.py` |
-| Sandbox Docker + Rede Interna + Postgres `tmpfs` | Concluído | `src/codeguard/daemon/sandbox/runner.py` |
-| Loop Red/Green com LiteLLM, Guardrails e Memória | Concluído | `src/codeguard/daemon/orchestrator/loop.py` |
-| Abertura Automática de PR (`PyGithub`) + Modo Draft | Concluído | `src/codeguard/daemon/vcs/github_pr.py` |
-| CLI operacional (`init`, `validate-config`, `serve`, `smoke`, `replay`) | Concluído | `src/codeguard/daemon/cli.py` |
+| Contratos Pydantic v2 (`agent-scope.yaml` e eventos) | Concluído | `src/repromend/schemas/config.py`, `events.py` |
+| SDK Middleware ASGI + Sanitização PII + Fingerprint | Concluído | `src/repromend/sdk/middleware.py`, `sanitizer.py` |
+| Ingestão FastAPI + Cooldown SQLite + EventStore | Concluído | `src/repromend/daemon/api.py`, `cooldown.py`, `storage.py` |
+| Roteamento de Escopo e Extração AST | Concluído | `src/repromend/daemon/scope/ast_mapper.py` |
+| Sandbox Docker + Rede Interna + Postgres `tmpfs` | Concluído | `src/repromend/daemon/sandbox/runner.py` |
+| Loop Red/Green com LiteLLM, Guardrails e Memória | Concluído | `src/repromend/daemon/orchestrator/loop.py` |
+| Abertura Automática de PR (`PyGithub`) + Modo Draft | Concluído | `src/repromend/daemon/vcs/github_pr.py` |
+| CLI operacional (`init`, `validate-config`, `serve`, `smoke`, `replay`) | Concluído | `src/repromend/daemon/cli.py` |
 | Higiene Open-Source (`LICENSE`, `CONTRIBUTING`, `SECURITY`) e Testes | Concluído | `tests/`, raiz do repositório |
 
 ### Próximo marco prático antes da Etapa 1
-Executar os 5 cases descritos em [ERP_BENCHMARK_CASES.md](ERP_BENCHMARK_CASES.md) contra o seu ERP real, ajustar prompts com base nos resultados reais de `codeguard replay` e abrir o repositório para o público.
+Executar os 5 cases descritos em [ERP_BENCHMARK_CASES.md](ERP_BENCHMARK_CASES.md) contra o seu ERP real, ajustar prompts com base nos resultados reais de `repromend replay` e abrir o repositório para o público.
 
 ---
 

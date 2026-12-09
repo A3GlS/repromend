@@ -1,6 +1,6 @@
-# Contribuindo com o CodeGuard Agent
+# Contribuindo com o ReproMend
 
-Obrigado pelo interesse em evoluir o **CodeGuard Agent**. Este projeto nasce com foco em código limpo, contratos tipados e isolamento rigoroso entre agente e aplicação alvo.
+Obrigado pelo interesse em evoluir o **ReproMend**. Este projeto nasce com foco em código limpo, contratos tipados e isolamento rigoroso entre agente e aplicação alvo.
 
 ## Setup local
 

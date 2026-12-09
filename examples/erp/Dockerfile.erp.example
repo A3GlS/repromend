@@ -16,7 +16,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 COPY requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt
 
-# --- Stage 2: imagem usada pela sandbox do CodeGuard (sem acesso à internet em runtime) ---
+# --- Stage 2: imagem usada pela sandbox do ReproMend (sem acesso à internet em runtime) ---
 FROM base AS test
 RUN pip install --no-cache-dir pytest pytest-asyncio httpx ruff
 

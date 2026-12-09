@@ -9,7 +9,7 @@ from typing import Any
 
 from pydantic import BaseModel
 
-from codeguard.schemas.events import ErrorEvent
+from repromend.schemas.events import ErrorEvent
 
 # event_id vem de fora (POST /events) e vira nome de arquivo: só caracteres seguros.
 _SAFE_ID = re.compile(r"^[A-Za-z0-9_-]{1,64}$")
@@ -21,9 +21,9 @@ def is_safe_event_id(event_id: str) -> bool:
 
 
 class EventStore:
-    """Persiste eventos recebidos e resultados de healing para auditoria e `codeguard replay`."""
+    """Persiste eventos recebidos e resultados de healing para auditoria e `repromend replay`."""
 
-    def __init__(self, state_dir: str | Path = ".codeguard") -> None:
+    def __init__(self, state_dir: str | Path = ".repromend") -> None:
         self.state_dir = Path(state_dir)
         self.events_dir = self.state_dir / "events"
         self.outcomes_dir = self.state_dir / "outcomes"

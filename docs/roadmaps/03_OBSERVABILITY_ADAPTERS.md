@@ -1,7 +1,7 @@
 # Roadmap Etapa 3 (v0.5.0) — Adaptadores Nativos de Observabilidade
 
 ## 1. Objetivo
-Permitir que qualquer equipe adote o **CodeGuard Agent** sem precisar instalar o middleware próprio — plugando diretamente na stack de telemetria que já roda em produção ou staging (OpenTelemetry, Sentry, Grafana/Loki e logs JSON estruturados).
+Permitir que qualquer equipe adote o **ReproMend** sem precisar instalar o middleware próprio — plugando diretamente na stack de telemetria que já roda em produção ou staging (OpenTelemetry, Sentry, Grafana/Loki e logs JSON estruturados).
 
 ---
 
@@ -12,7 +12,7 @@ Permitir que qualquer equipe adote o **CodeGuard Agent** sem precisar instalar o
 
 ## 3. Escopo Técnico e Arquitetura
 
-### Camada de adaptadores (`src/codeguard/daemon/ingest/`)
+### Camada de adaptadores (`src/repromend/daemon/ingest/`)
 - `base.py`: protocolo `TelemetryAdapter` que converte qualquer payload externo em `ErrorEvent` + aplica `redact_value` e `build_fingerprint` antes de entrar no pipeline.
 - `otel_adapter.py`: receptor OTLP/HTTP (`POST /v1/traces` e `POST /v1/logs`) que filtra spans com `status.code == ERROR` e extrai `exception.type`, `exception.message`, `exception.stacktrace` e atributos HTTP.
 - `sentry_adapter.py`: receptor de webhooks do Sentry (SaaS ou self-hosted) com validação de assinatura `Sentry-Hook-Signature`.

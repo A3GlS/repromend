@@ -9,24 +9,24 @@ from typing import Any
 from fastapi import BackgroundTasks, FastAPI, HTTPException
 from fastapi.responses import HTMLResponse, RedirectResponse
 
-from codeguard.daemon.cooldown import CooldownStore
-from codeguard.daemon.orchestrator.loop import HealingOrchestrator
-from codeguard.daemon.sandbox.runner import SandboxRunner
-from codeguard.daemon.scope.ast_mapper import build_scope_context, match_agent_for_file
-from codeguard.daemon.storage import EventStore, is_safe_event_id
-from codeguard.daemon.vcs.github_pr import GitHubPRCreator
-from codeguard.schemas.config import DEFAULT_LLM_MODEL, load_scope_config
-from codeguard.schemas.events import ErrorEvent
+from repromend.daemon.cooldown import CooldownStore
+from repromend.daemon.orchestrator.loop import HealingOrchestrator
+from repromend.daemon.sandbox.runner import SandboxRunner
+from repromend.daemon.scope.ast_mapper import build_scope_context, match_agent_for_file
+from repromend.daemon.storage import EventStore, is_safe_event_id
+from repromend.daemon.vcs.github_pr import GitHubPRCreator
+from repromend.schemas.config import DEFAULT_LLM_MODEL, load_scope_config
+from repromend.schemas.events import ErrorEvent
 
-logger = logging.getLogger("codeguard.daemon")
+logger = logging.getLogger("repromend.daemon")
 
-REPO_PATH = Path(os.getenv("CODEGUARD_REPO_PATH", "/workspace/repo")).resolve()
-SCOPE_FILE = Path(os.getenv("CODEGUARD_SCOPE_FILE", str(REPO_PATH / "agent-scope.yaml")))
-STATE_DIR = Path(os.getenv("CODEGUARD_STATE_DIR", ".codeguard"))
+REPO_PATH = Path(os.getenv("REPROMEND_REPO_PATH", "/workspace/repo")).resolve()
+SCOPE_FILE = Path(os.getenv("REPROMEND_SCOPE_FILE", str(REPO_PATH / "agent-scope.yaml")))
+STATE_DIR = Path(os.getenv("REPROMEND_STATE_DIR", ".repromend"))
 LLM_MODEL = os.getenv("LLM_MODEL", DEFAULT_LLM_MODEL)
 LLM_API_BASE = os.getenv("LLM_API_BASE") or None
 
-app = FastAPI(title="CodeGuard Daemon", version="0.2.0")
+app = FastAPI(title="ReproMend Daemon", version="0.2.0")
 cooldown_store = CooldownStore(STATE_DIR / "state.db")
 event_store = EventStore(STATE_DIR)
 

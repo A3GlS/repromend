@@ -15,8 +15,8 @@ from docker.errors import APIError, NotFound
 from docker.models.containers import Container
 from docker.models.networks import Network
 
-from codeguard.schemas.config import AgentScopeConfig, PostgresServiceConfig, SandboxConfig
-from codeguard.schemas.events import CommandExecution, SandboxResult
+from repromend.schemas.config import AgentScopeConfig, PostgresServiceConfig, SandboxConfig
+from repromend.schemas.events import CommandExecution, SandboxResult
 
 # Mesmo código de saída do `timeout` do coreutils, para quem já lê esse padrão.
 TIMEOUT_EXIT_CODE = 124
@@ -40,7 +40,7 @@ class SandboxRunner:
         sobe Postgres em tmpfs + container isolado e executa setup, lint e testes.
         """
         run_id = uuid.uuid4().hex[:10]
-        workspace = Path(tempfile.mkdtemp(prefix=f"codeguard-{run_id}-"))
+        workspace = Path(tempfile.mkdtemp(prefix=f"repromend-{run_id}-"))
         network: Network | None = None
         pg_container: Container | None = None
         app_container: Container | None = None
@@ -255,16 +255,16 @@ class SandboxRunner:
 def postgres_env_vars(pg: PostgresServiceConfig, host: str) -> dict[str, str]:
     """Variáveis do Postgres efêmero para o container da aplicação.
 
-    `DATABASE_URL` usa o driver psycopg do SQLAlchemy; `CODEGUARD_PG_URL` é a URL libpq pura
+    `DATABASE_URL` usa o driver psycopg do SQLAlchemy; `REPROMEND_PG_URL` é a URL libpq pura
     (`postgresql://`), para fixtures que conectam direto com psycopg ou criam bancos.
     """
     credentials = f"{pg.user}:{pg.password}@{host}:5432/{pg.db}"
     return {
         "DATABASE_URL": f"postgresql+psycopg://{credentials}",
-        "CODEGUARD_PG_URL": f"postgresql://{credentials}",
-        "CODEGUARD_PG_HOST": host,
-        "CODEGUARD_PG_PORT": "5432",
-        "CODEGUARD_PG_USER": pg.user,
-        "CODEGUARD_PG_PASSWORD": pg.password,
-        "CODEGUARD_PG_DB": pg.db,
+        "REPROMEND_PG_URL": f"postgresql://{credentials}",
+        "REPROMEND_PG_HOST": host,
+        "REPROMEND_PG_PORT": "5432",
+        "REPROMEND_PG_USER": pg.user,
+        "REPROMEND_PG_PASSWORD": pg.password,
+        "REPROMEND_PG_DB": pg.db,
     }

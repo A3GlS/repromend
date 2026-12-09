@@ -35,7 +35,7 @@ class SandboxConfig(BaseModel):
         default_factory=dict,
         description=(
             "Variáveis extras para o container da aplicação. Vencem as geradas pelo runner "
-            "(DATABASE_URL e CODEGUARD_PG_*)."
+            "(DATABASE_URL e REPROMEND_PG_*)."
         ),
     )
 

@@ -7,7 +7,7 @@ from pathlib import Path
 
 
 class CooldownStore:
-    def __init__(self, db_path: str | Path = ".codeguard/state.db") -> None:
+    def __init__(self, db_path: str | Path = ".repromend/state.db") -> None:
         self.db_path = Path(db_path)
         self.db_path.parent.mkdir(parents=True, exist_ok=True)
         self._init_db()

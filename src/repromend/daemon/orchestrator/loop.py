@@ -10,15 +10,15 @@ from typing import Any, Literal, TypeVar
 import litellm
 from pydantic import BaseModel, Field
 
-from codeguard.daemon.orchestrator.manual_llm import ManualLLMExchange, is_manual_model
-from codeguard.daemon.sandbox.runner import SandboxRunner
-from codeguard.daemon.scope.ast_mapper import (
+from repromend.daemon.orchestrator.manual_llm import ManualLLMExchange, is_manual_model
+from repromend.daemon.sandbox.runner import SandboxRunner
+from repromend.daemon.scope.ast_mapper import (
     ScopeContextBundle,
     memory_file_for,
     normalize_repo_path,
 )
-from codeguard.schemas.config import AgentScopeConfig, SandboxConfig
-from codeguard.schemas.events import ErrorEvent, SandboxResult
+from repromend.schemas.config import AgentScopeConfig, SandboxConfig
+from repromend.schemas.events import ErrorEvent, SandboxResult
 
 SchemaT = TypeVar("SchemaT", bound=BaseModel)
 

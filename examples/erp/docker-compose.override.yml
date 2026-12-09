@@ -1,26 +1,26 @@
-# Coloque na raiz do seu ERP (ambiente de teste/staging) para conectar ao CodeGuard sem acoplar repositórios.
+# Coloque na raiz do seu ERP (ambiente de teste/staging) para conectar ao ReproMend sem acoplar repositórios.
 services:
   erp-api:
     environment:
-      - CODEGUARD_ENABLED=true
-      - CODEGUARD_DAEMON_URL=http://codeguard-daemon:8787/events
-      - CODEGUARD_COMMIT_SHA=${GIT_SHA:-HEAD}
+      - REPROMEND_ENABLED=true
+      - REPROMEND_DAEMON_URL=http://repromend-daemon:8787/events
+      - REPROMEND_COMMIT_SHA=${GIT_SHA:-HEAD}
 
-  codeguard-daemon:
-    build: ../codeguard-agent
+  repromend-daemon:
+    build: ../repromend
     ports:
       - "8787:8787"
     volumes:
       - /var/run/docker.sock:/var/run/docker.sock
       - .:/workspace/repo:ro
     environment:
-      - CODEGUARD_REPO_PATH=/workspace/repo
-      - CODEGUARD_SCOPE_FILE=/workspace/repo/agent-scope.yaml
-      - CODEGUARD_STATE_DIR=/app/.codeguard
+      - REPROMEND_REPO_PATH=/workspace/repo
+      - REPROMEND_SCOPE_FILE=/workspace/repo/agent-scope.yaml
+      - REPROMEND_STATE_DIR=/app/.repromend
       - LLM_MODEL=${LLM_MODEL:-anthropic/claude-3-7-sonnet-20250219}
       - ANTHROPIC_API_KEY=${ANTHROPIC_API_KEY:-}
       - OPENAI_API_KEY=${OPENAI_API_KEY:-}
       - GITHUB_TOKEN=${GITHUB_TOKEN:-}
       - GITHUB_REPO=${GITHUB_REPO:-}
       - GITHUB_BASE_BRANCH=${GITHUB_BASE_BRANCH:-main}
-      - CODEGUARD_PR_DRY_RUN=${CODEGUARD_PR_DRY_RUN:-false}
+      - REPROMEND_PR_DRY_RUN=${REPROMEND_PR_DRY_RUN:-false}

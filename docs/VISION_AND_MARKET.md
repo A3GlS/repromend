@@ -13,7 +13,7 @@ Cada agente opera em um ciclo contínuo de aprendizado e manutenção:
 
 ## 2. Os 3 Gargalos que Definem a Adoção Open-Source
 
-| Gargalo | Risco | Como o CodeGuard resolve |
+| Gargalo | Risco | Como o ReproMend resolve |
 | :--- | :--- | :--- |
 | **Autonomia vs. Confiança** | Nenhum time confia em *auto-merge* direto em produção. | **Human-in-the-Loop por padrão (`auto_merge: false`):** o agente entrega o PR provado (stack trace + teste de regressão + patch + validação verde). |
 | **Efeito Dominó entre Módulos** | Corrigir `estoque` pode quebrar uma expectativa de `pedidos`. | **Testes de Contrato obrigatórios:** cada agente declara `read_only_context` e `test_commands.contract` validados na sandbox antes do PR. |
@@ -31,7 +31,7 @@ Cada agente opera em um ciclo contínuo de aprendizado e manutenção:
 | **IncidentFox** | Open-source | Investigação automatizada de incidentes | Sim (correlaciona alertas e logs) | Não (para no diagnóstico) | Não |
 | **OpenHands / SWE-agent** | Open-source | Agentes autônomos de engenharia | Não nativamente (disparo por Issue) | Sim (edita repo e roda testes) | Não (*stateless*, opera por tarefa pontual) |
 | **Qodo-Cover** | Open-source | Geração de testes e cobertura | Não | Sim (gera e valida testes) | Não (roda sob demanda) |
-| **CodeGuard Agent** | **Open-source** | **Guardião autônomo por fatia de código** | **Sim (middleware/webhook agnóstico)** | **Sim (reproduz + corrige + PR)** | **Sim (pilar central do projeto)** |
+| **ReproMend** | **Open-source** | **Guardião autônomo por fatia de código** | **Sim (middleware/webhook agnóstico)** | **Sim (reproduz + corrige + PR)** | **Sim (pilar central do projeto)** |
 
 ---
 
@@ -39,7 +39,7 @@ Cada agente opera em um ciclo contínuo de aprendizado e manutenção:
 
 O mercado open-source hoje é fragmentado: quem monitora produção (HolmesGPT, IncidentFox) não corrige código, e quem corrige código (OpenHands, SWE-agent) não vigia módulos em tempo real nem acumula memória de domínio. Já quem fecha o ciclo completo (Sentry Seer, Datadog Bits Code) é proprietário, caro e gera *vendor lock-in*.
 
-O posicionamento claro do **CodeGuard Agent** é:
+O posicionamento claro do **ReproMend** é:
 > **"O Sentry Autofix / Datadog Bits Code open-source, self-hosted e agnóstico, estruturado como Code Owners autônomos por módulo."**
 
 > **Atualização (2026-12-09):** a pesquisa da seção 5 mostra que o ciclo "erro em produção vira PR" já tem vários projetos open-source pequenos. O diferencial deixa de ser "fechar o ciclo" e passa a ser **como** ele é fechado: escopo declarativo por módulo, reprodução obrigatória e validação em sandbox com banco real.
@@ -52,7 +52,7 @@ Busca por projetos que transformam erros de produção em correções. Estrelas 
 
 ### 5.1 Os mais próximos
 
-| Projeto | Licença / pilha | O que faz | Diferença para o CodeGuard |
+| Projeto | Licença / pilha | O que faz | Diferença para o ReproMend |
 | :--- | :--- | :--- | :--- |
 | **superloglabs/superlog** (1,5k★, YC) | Apache-2.0, TypeScript | Observabilidade OpenTelemetry (traces, logs, métricas), agrupa sinais em incidentes e investiga com agentes | Na edição open-source, o agente padrão só grava um resumo local do incidente. Não reproduz, não corrige e o README não fala em PR. |
 | **tripledownab/condux** (0★) | FSL (código aberto, não open-source); servidor .NET, SDKs Apache-2.0 | Monitor de erros que aceita o SDK do Sentry (troca só o DSN) e OTLP; o "Conductor" abre PR em rascunho a partir de um contexto recortado pelo stack trace | O mais próximo como produto. Não roda testes antes do PR; verifica depois do merge, resolvendo o incidente quando o erro para de acontecer. |
@@ -66,7 +66,7 @@ Busca por projetos que transformam erros de produção em correções. Estrelas 
 
 Comerciais, já na seção 3: Sentry Seer Autofix, Datadog Bits e GitHub Copilot Autofix.
 
-### 5.2 O que só o CodeGuard tem (entre os encontrados)
+### 5.2 O que só o ReproMend tem (entre os encontrados)
 
 1. **Escopo declarativo por módulo** com guardrails aplicados no código, não só no prompt: `owner_paths`, `read_only_context` e limite de arquivos.
 2. **Reprodução obrigatória:** sem um teste que falhe com a mesma exceção, nada é corrigido.

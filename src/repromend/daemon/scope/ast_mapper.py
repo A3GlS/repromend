@@ -6,7 +6,7 @@ from dataclasses import dataclass
 from fnmatch import fnmatch
 from pathlib import Path
 
-from codeguard.schemas.config import AgentScopeConfig, ScopeFileConfig
+from repromend.schemas.config import AgentScopeConfig, ScopeFileConfig
 
 
 @dataclass

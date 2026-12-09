@@ -1,8 +1,8 @@
-# CodeGuard Agent
+# ReproMend
 
 > **Guardião autônomo open-source de debug em tempo real com escopo declarativo por módulo.**
 
-O **CodeGuard Agent** é uma alternativa open-source, *self-hosted* e agnóstica de telemetria/LLM a ferramentas proprietárias como *Sentry Seer Autofix* e *Datadog Bits Code*.
+O **ReproMend** é uma alternativa open-source, *self-hosted* e agnóstica de telemetria/LLM a ferramentas proprietárias como *Sentry Seer Autofix* e *Datadog Bits Code*.
 
 Em vez de expor o repositório inteiro para um agente genérico, você designa **agentes especialistas para módulos específicos** do seu código (ex.: `estoque`, `pedidos`, `billing`) por meio de um arquivo declarativo (`agent-scope.yaml`). Cada agente aprende os invariantes da sua área, escuta exceções em tempo real, reproduz o bug em uma **sandbox Docker isolada com Postgres efêmero**, valida a correção contra testes unitários e de contrato e abre um **Pull Request auditável no GitHub**.
 
@@ -12,20 +12,20 @@ Em vez de expor o repositório inteiro para um agente genérico, você designa *
 
 Toda a base funcional ponta a ponta para Python/FastAPI + Postgres está pronta:
 
-- **SDK leve (`codeguard.sdk`):** Middleware ASGI puro com sanitização recursiva de PII e fingerprint determinístico.
-- **Ingestão e persistência (`daemon/api.py`, `cooldown.py`, `storage.py`):** Webhook `POST /events`, cooldown SQLite por fingerprint, salvamento de eventos/resultados em `.codeguard/` e endpoint `GET /incidents`.
+- **SDK leve (`repromend.sdk`):** Middleware ASGI puro com sanitização recursiva de PII e fingerprint determinístico.
+- **Ingestão e persistência (`daemon/api.py`, `cooldown.py`, `storage.py`):** Webhook `POST /events`, cooldown SQLite por fingerprint, salvamento de eventos/resultados em `.repromend/` e endpoint `GET /incidents`.
 - **Contexto cirúrgico (`scope/ast_mapper.py`):** Roteamento por `owner_paths`, leitura do módulo e extração de assinaturas públicas via `ast` para dependências `read_only_context`.
 - **Sandbox isolada (`sandbox/runner.py`):** Clone local no `commit_sha`, rede Docker `internal=True`, Postgres efêmero em `tmpfs` e execução sequencial (`setup -> lint -> repro -> unit -> contract`).
 - **Loop Red/Green (`orchestrator/loop.py`):** Contratos estruturados Pydantic v2 via LiteLLM, reprodução obrigatória do bug, guardrails contra escrita fora de escopo/*path traversal* e memória evolutiva do módulo.
 - **Entrega VCS (`vcs/github_pr.py`):** Abertura automática de branch, commits e Pull Request no GitHub via `PyGithub` (com modo *dry-run* local para testes sem token).
-- **CLI completo (`daemon/cli.py`):** `codeguard init`, `validate-config`, `serve`, `smoke` e `replay`.
+- **CLI completo (`daemon/cli.py`):** `repromend init`, `validate-config`, `serve`, `smoke` e `replay`.
 
 ---
 
 ## Estrutura do repositório
 
 ```text
-codeguard-agent/
+repromend/
 ├── LICENSE / CONTRIBUTING.md / SECURITY.md
 ├── docs/
 │   ├── VISION_AND_MARKET.md               # Visão completa e comparativo de mercado
@@ -41,7 +41,7 @@ codeguard-agent/
 │       └── 06_GOVERNANCE_SECURITY_METRICS.md # Etapa 6 (v1.0): Orçamento, Dashboard e Hardening Enterprise
 ├── examples/erp/                          # Exemplos prontos para plugar no ERP
 ├── scripts/smoke_test_runner.py           # Smoke test direto do Docker SandboxRunner
-├── src/codeguard/                         # Código-fonte (schemas, sdk e daemon)
+├── src/repromend/                         # Código-fonte (schemas, sdk e daemon)
 └── tests/                                 # Suíte de testes unitários
 ```
 
@@ -60,22 +60,22 @@ pytest -q
 ### Comandos do CLI
 
 ```powershell
-codeguard init                                  # Gera agent-scope.yaml inicial
-codeguard validate-config agent-scope.yaml      # Valida o contrato do arquivo
-codeguard serve --host 0.0.0.0 --port 8787      # Sobe o daemon de ingestão
-codeguard smoke C:\caminho\do\seu-erp         # Valida sandbox + Postgres tmpfs sem custo de LLM
-codeguard replay .codeguard\events\<id>.json   # Reexecuta um incidente salvo localmente
+repromend init                                  # Gera agent-scope.yaml inicial
+repromend validate-config agent-scope.yaml      # Valida o contrato do arquivo
+repromend serve --host 0.0.0.0 --port 8787      # Sobe o daemon de ingestão
+repromend smoke C:\caminho\do\seu-erp         # Valida sandbox + Postgres tmpfs sem custo de LLM
+repromend replay .repromend\events\<id>.json   # Reexecuta um incidente salvo localmente
 ```
 
 ### Plugar o SDK no ERP FastAPI (4 linhas)
 
 ```python
 from fastapi import FastAPI
-from codeguard.sdk.middleware import CodeGuardMiddleware
+from repromend.sdk.middleware import ReproMendMiddleware
 
 app = FastAPI()
 app.add_middleware(
-    CodeGuardMiddleware,
+    ReproMendMiddleware,
     redact_fields=["cpf", "cnpj", "senha", "token_acesso"],
 )
 ```

@@ -1,9 +1,9 @@
 from pathlib import Path
 
-from codeguard.daemon.orchestrator.loop import HealingOutcome
-from codeguard.daemon.storage import EventStore
-from codeguard.daemon.vcs.github_pr import GitHubPRCreator, build_branch_name, build_pr_description
-from codeguard.schemas.events import ErrorEvent, StackFrame
+from repromend.daemon.orchestrator.loop import HealingOutcome
+from repromend.daemon.storage import EventStore
+from repromend.daemon.vcs.github_pr import GitHubPRCreator, build_branch_name, build_pr_description
+from repromend.schemas.events import ErrorEvent, StackFrame
 
 
 def _sample_event() -> ErrorEvent:
@@ -26,7 +26,7 @@ def _sample_event() -> ErrorEvent:
 
 
 def test_event_store_roundtrip_and_outcome_listing(tmp_path: Path) -> None:
-    store = EventStore(tmp_path / ".codeguard")
+    store = EventStore(tmp_path / ".repromend")
     event = _sample_event()
     saved_path = store.save_event(event)
 
@@ -66,7 +66,7 @@ def test_github_pr_creator_saves_local_draft_in_dry_run(tmp_path: Path) -> None:
     )
 
     branch = build_branch_name("estoque-guardian", event)
-    assert branch == "codeguard/estoque-guardian/abcdef12-evt123"
+    assert branch == "repromend/estoque-guardian/abcdef12-evt123"
 
     desc = build_pr_description("estoque-guardian", event, outcome)
     assert "Saldo negativo não validado" in desc

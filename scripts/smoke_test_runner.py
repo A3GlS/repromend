@@ -1,8 +1,8 @@
 import sys
 from pathlib import Path
 
-from codeguard.daemon.sandbox.runner import SandboxRunner
-from codeguard.schemas.config import load_scope_config
+from repromend.daemon.sandbox.runner import SandboxRunner
+from repromend.schemas.config import load_scope_config
 
 
 def main() -> None:

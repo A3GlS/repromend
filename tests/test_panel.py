@@ -5,16 +5,16 @@ from typing import Any
 import pytest
 from fastapi.testclient import TestClient
 
-from codeguard.daemon import api
-from codeguard.daemon.orchestrator.loop import (
+from repromend.daemon import api
+from repromend.daemon.orchestrator.loop import (
     HealingOrchestrator,
     PatchProposal,
     ReproTestProposal,
 )
-from codeguard.daemon.scope.ast_mapper import ScopeContextBundle
-from codeguard.daemon.storage import EventStore
-from codeguard.schemas.config import AgentScopeConfig, SandboxConfig, TestCommandsConfig
-from codeguard.schemas.events import CommandExecution, ErrorEvent, SandboxResult
+from repromend.daemon.scope.ast_mapper import ScopeContextBundle
+from repromend.daemon.storage import EventStore
+from repromend.schemas.config import AgentScopeConfig, SandboxConfig, TestCommandsConfig
+from repromend.schemas.events import CommandExecution, ErrorEvent, SandboxResult
 
 
 def _event(event_id: str = "evt1") -> ErrorEvent:
@@ -98,7 +98,7 @@ def client(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> TestClient:
 
 def test_ui_and_incident_endpoints(client: TestClient) -> None:
     page = client.get("/ui")
-    assert page.status_code == 200 and "CodeGuard" in page.text
+    assert page.status_code == 200 and "ReproMend" in page.text
 
     assert client.get("/api/incidents").json() == {"incidents": []}
     assert client.get("/api/incidents/nope").status_code == 404

@@ -21,7 +21,7 @@ SchemaT = TypeVar("SchemaT", bound=BaseModel)
 
 MANUAL_MODEL_PREFIX = "manual/"
 
-log = logging.getLogger("codeguard.llm.manual")
+log = logging.getLogger("repromend.llm.manual")
 
 
 def is_manual_model(model: str) -> bool:
@@ -51,8 +51,8 @@ class ManualLLMExchange:
         log.warning("LLM manual: responda %s em %s", prompt_file, response_file)
         # O operador precisa ver isso no terminal do replay ou do serve.
         print(
-            f"[codeguard] LLM manual: leia {prompt_file}\n"
-            f"[codeguard] e grave o JSON em {response_file}",
+            f"[repromend] LLM manual: leia {prompt_file}\n"
+            f"[repromend] e grave o JSON em {response_file}",
             flush=True,
         )
 

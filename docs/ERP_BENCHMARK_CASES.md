@@ -19,9 +19,9 @@ Um ERP com módulos funcionais, dados mock e Postgres via Docker Compose é o am
 
 1. Construa a imagem de teste no repositório do ERP: `docker build --target test -t erp-sandbox:test .`
 2. Copie `examples/erp/agent-scope.yaml` para a raiz do ERP e ajuste `owner_paths` e comandos de teste.
-3. Rode `codeguard smoke <caminho_do_erp>` para validar migrations + seed + `pytest` no Postgres efêmero sem gastar tokens de LLM.
-4. Instale o SDK no ambiente do ERP (`pip install -e "../codeguard-agent[sdk]"`) e plugue o `CodeGuardMiddleware`.
-5. Rode os 5 cases abaixo em uma branch dedicada do ERP e use `codeguard replay .codeguard/events/<id>.json` para depurar e iterar prompts rapidamente.
+3. Rode `repromend smoke <caminho_do_erp>` para validar migrations + seed + `pytest` no Postgres efêmero sem gastar tokens de LLM.
+4. Instale o SDK no ambiente do ERP (`pip install -e "../repromend[sdk]"`) e plugue o `ReproMendMiddleware`.
+5. Rode os 5 cases abaixo em uma branch dedicada do ERP e use `repromend replay .repromend/events/<id>.json` para depurar e iterar prompts rapidamente.
 
 ---
 

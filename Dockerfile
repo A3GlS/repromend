@@ -16,4 +16,4 @@ RUN pip install --no-cache-dir ".[daemon]"
 
 EXPOSE 8787
 
-CMD ["uvicorn", "codeguard.daemon.api:app", "--host", "0.0.0.0", "--port", "8787"]
+CMD ["uvicorn", "repromend.daemon.api:app", "--host", "0.0.0.0", "--port", "8787"]

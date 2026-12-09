@@ -8,14 +8,14 @@ from typing import Annotated
 import typer
 import uvicorn
 
-from codeguard.daemon.orchestrator.loop import HealingOrchestrator
-from codeguard.daemon.sandbox.runner import SandboxRunner
-from codeguard.daemon.scope.ast_mapper import build_scope_context, match_agent_for_file
-from codeguard.daemon.storage import EventStore
-from codeguard.daemon.vcs.github_pr import GitHubPRCreator
-from codeguard.schemas.config import DEFAULT_LLM_MODEL, load_scope_config
+from repromend.daemon.orchestrator.loop import HealingOrchestrator
+from repromend.daemon.sandbox.runner import SandboxRunner
+from repromend.daemon.scope.ast_mapper import build_scope_context, match_agent_for_file
+from repromend.daemon.storage import EventStore
+from repromend.daemon.vcs.github_pr import GitHubPRCreator
+from repromend.schemas.config import DEFAULT_LLM_MODEL, load_scope_config
 
-app = typer.Typer(help="CodeGuard Agent CLI — guardião autônomo de debug por módulo.")
+app = typer.Typer(help="ReproMend CLI — guardião autônomo de debug por módulo.")
 
 DEFAULT_SCOPE_TEMPLATE = """\
 version: 1
@@ -71,7 +71,7 @@ def validate_config(path: Path | None = None) -> None:
 @app.command()
 def serve(host: str = "0.0.0.0", port: int = 8787, reload: bool = False) -> None:
     """Inicia o daemon HTTP de ingestão de eventos."""
-    uvicorn.run("codeguard.daemon.api:app", host=host, port=port, reload=reload)
+    uvicorn.run("repromend.daemon.api:app", host=host, port=port, reload=reload)
 
 
 @app.command()
@@ -140,8 +140,8 @@ def replay(
     ] = False,
 ) -> None:
     """Reexecuta localmente um ErrorEvent salvo para depurar prompts e correções."""
-    resolved_repo = (repo_path or Path(os.getenv("CODEGUARD_REPO_PATH", "."))).resolve()
-    resolved_state = state_dir or Path(os.getenv("CODEGUARD_STATE_DIR", ".codeguard"))
+    resolved_repo = (repo_path or Path(os.getenv("REPROMEND_REPO_PATH", "."))).resolve()
+    resolved_state = state_dir or Path(os.getenv("REPROMEND_STATE_DIR", ".repromend"))
     resolved_model = model or os.getenv("LLM_MODEL", DEFAULT_LLM_MODEL)
     cfg_path = scope_file or (resolved_repo / "agent-scope.yaml")
     config = load_scope_config(cfg_path)

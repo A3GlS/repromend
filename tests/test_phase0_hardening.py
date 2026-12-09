@@ -3,21 +3,21 @@ from pathlib import Path
 
 import pytest
 
-from codeguard.daemon.orchestrator.loop import HealingOrchestrator, PatchProposal
-from codeguard.daemon.sandbox.runner import (
+from repromend.daemon.orchestrator.loop import HealingOrchestrator, PatchProposal
+from repromend.daemon.sandbox.runner import (
     TIMEOUT_EXIT_CODE,
     SandboxRunner,
     postgres_env_vars,
 )
-from codeguard.daemon.scope.ast_mapper import match_agent_for_file, normalize_repo_path
-from codeguard.schemas.config import (
+from repromend.daemon.scope.ast_mapper import match_agent_for_file, normalize_repo_path
+from repromend.schemas.config import (
     AgentScopeConfig,
     PostgresServiceConfig,
     SandboxConfig,
     ScopeFileConfig,
     TestCommandsConfig,
 )
-from codeguard.schemas.events import ErrorEvent
+from repromend.schemas.events import ErrorEvent
 
 
 def _agent(owner_paths: list[str]) -> AgentScopeConfig:
@@ -28,7 +28,7 @@ def _agent(owner_paths: list[str]) -> AgentScopeConfig:
     )
 
 
-def _orchestrator(state_dir: Path = Path(".codeguard")) -> HealingOrchestrator:
+def _orchestrator(state_dir: Path = Path(".repromend")) -> HealingOrchestrator:
     return HealingOrchestrator(model="mock", runner=None, state_dir=state_dir)  # type: ignore[arg-type]
 
 
@@ -139,8 +139,8 @@ def test_postgres_env_vars_expose_plain_libpq_url() -> None:
     env = postgres_env_vars(pg, "cg-pg-1")
 
     assert env["DATABASE_URL"] == "postgresql+psycopg://u:p@cg-pg-1:5432/d"
-    assert env["CODEGUARD_PG_URL"] == "postgresql://u:p@cg-pg-1:5432/d"
-    assert env["CODEGUARD_PG_HOST"] == "cg-pg-1"
+    assert env["REPROMEND_PG_URL"] == "postgresql://u:p@cg-pg-1:5432/d"
+    assert env["REPROMEND_PG_HOST"] == "cg-pg-1"
 
 
 def test_sandbox_env_is_parsed() -> None:

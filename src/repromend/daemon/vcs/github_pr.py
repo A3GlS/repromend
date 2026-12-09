@@ -8,8 +8,8 @@ from pathlib import Path
 
 from pydantic import BaseModel
 
-from codeguard.daemon.orchestrator.loop import HealingOutcome
-from codeguard.schemas.events import ErrorEvent
+from repromend.daemon.orchestrator.loop import HealingOutcome
+from repromend.schemas.events import ErrorEvent
 
 
 class PRResult(BaseModel):
@@ -24,7 +24,7 @@ class PRResult(BaseModel):
 
 def build_branch_name(agent_name: str, event: ErrorEvent) -> str:
     safe_agent = "".join(c if c.isalnum() or c in "-_" else "-" for c in agent_name.lower())
-    return f"codeguard/{safe_agent}/{event.fingerprint[:8]}-{event.event_id[:6]}"
+    return f"repromend/{safe_agent}/{event.fingerprint[:8]}-{event.event_id[:6]}"
 
 
 def build_pr_title(agent_name: str, event: ErrorEvent) -> str:
@@ -35,7 +35,7 @@ def build_pr_description(agent_name: str, event: ErrorEvent, outcome: HealingOut
     """Gera o corpo Markdown estruturado para o Pull Request do incidente."""
     modified_list = "\n".join(f"- `{path}`" for path in sorted(outcome.patches))
     return (
-        f"## CodeGuard Autofix — `{agent_name}`\n\n"
+        f"## ReproMend Autofix — `{agent_name}`\n\n"
         f"**Incidente:** `{event.event_id}` (`{event.fingerprint}`)\n"
         f"**Exceção:** `{event.exception_type}: {event.exception_message}`\n"
         f"**Origem:** `{event.culprit_file}:{event.culprit_function}`\n"
@@ -57,7 +57,7 @@ class GitHubPRCreator:
         repo_full_name: str | None = None,
         base_branch: str | None = None,
         dry_run: bool | None = None,
-        drafts_dir: str | Path = ".codeguard/pr_drafts",
+        drafts_dir: str | Path = ".repromend/pr_drafts",
     ) -> None:
         self.token = token if token is not None else os.getenv("GITHUB_TOKEN")
         self.repo_full_name = (
@@ -67,7 +67,7 @@ class GitHubPRCreator:
         self.dry_run = (
             dry_run
             if dry_run is not None
-            else os.getenv("CODEGUARD_PR_DRY_RUN", "false").lower() == "true"
+            else os.getenv("REPROMEND_PR_DRY_RUN", "false").lower() == "true"
         )
         self.drafts_dir = Path(drafts_dir)
 
@@ -142,7 +142,7 @@ class GitHubPRCreator:
         )
 
         try:
-            pr.add_to_labels("codeguard", "automated-fix")
+            pr.add_to_labels("repromend", "automated-fix")
         except GithubException:
             # Labels opcionais não devem falhar a abertura do PR
             pass
