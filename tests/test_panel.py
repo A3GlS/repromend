@@ -93,7 +93,8 @@ def client(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> TestClient:
     )
     monkeypatch.setattr(api, "SCOPE_FILE", scope)
     monkeypatch.setattr(api, "event_store", EventStore(tmp_path / "state"))
-    return TestClient(api.app)
+    monkeypatch.delenv("REPROMEND_TOKEN", raising=False)
+    return TestClient(api.app, base_url="http://127.0.0.1:8787", client=("127.0.0.1", 50000))
 
 
 def test_ui_and_incident_endpoints(client: TestClient) -> None:

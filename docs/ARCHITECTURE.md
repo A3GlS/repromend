@@ -9,6 +9,7 @@ A arquitetura segue um padrão **orientado a eventos com máquina de estados exp
 1. **Ingestão, Persistência e Deduplicação (`sdk/middleware.py` -> `daemon/api.py`, `cooldown.py`, `storage.py`)**
    - O middleware ASGI captura exceções não tratadas, redige campos sensíveis (`password`, `token`, `cpf`, `cnpj`, etc.) e gera um `fingerprint` determinístico (`SHA-256` de `tipo_exceção:arquivo_culpado:função`).
    - O disparo para o daemon é assíncrono (*fire-and-forget* com timeout curto) para jamais derrubar ou atrasar a aplicação alvo.
+   - Acesso (`daemon/auth.py`): com `REPROMEND_TOKEN` definido, `POST /events` e a API do painel exigem `Authorization: Bearer <token>` (o SDK envia o mesmo token); sem token, o daemon só atende clientes da própria máquina, e `repromend serve` recusa escutar fora de `127.0.0.1`.
    - O endpoint `POST /events` valida o escopo, verifica cooldown no SQLite, persiste o evento em `.repromend/events/<event_id>.json` (habilitando `repromend replay`) e enfileira o job.
 
 2. **Resolução de Escopo e Memória (`daemon/scope/ast_mapper.py`)**
@@ -37,6 +38,17 @@ A arquitetura segue um padrão **orientado a eventos com máquina de estados exp
    - Com a suíte verde, o invariante aprendido é gravado em `<REPROMEND_STATE_DIR>/memory/<agente>.md`.
    - `GitHubPRCreator` cria a branch `repromend/<agente>/<fingerprint>-<event>`, commita o teste de regressão + patches e abre o Pull Request no GitHub (ou gera um rascunho local em `.repromend/pr_drafts/` se estiver em modo *dry-run* ou sem `GITHUB_TOKEN`).
    - O `HealingOutcome` final (incluindo URL do PR) é salvo em `.repromend/outcomes/<event_id>.json` e consultável via `GET /incidents`.
+
+7. **Painel (`daemon/ui/index.html` + `GET /api/...`)**
+   - Cada passo do ciclo (evento recebido, contexto montado, pedidos ao modelo, execuções da sandbox, RED, GREEN, PR ou erro) é gravado em `.repromend/progress/<event_id>.jsonl`.
+   - `GET /ui` serve uma página HTML única, sem build, que lê `GET /api/info`, `GET /api/incidents` e `GET /api/incidents/<id>` a cada 2 s. A página em si não tem dados; as rotas da API seguem a mesma regra de acesso do `/events`.
+
+---
+
+### Limitações conhecidas
+
+- O contexto enviado ao modelo é lido da cópia de trabalho do repositório, não do `commit_sha` do incidente; a sandbox roda no commit do incidente.
+- Os eventos são processados um a um, em *background tasks* do próprio daemon (sem fila externa).
 
 ---
 

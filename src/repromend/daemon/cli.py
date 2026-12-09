@@ -8,6 +8,7 @@ from typing import Annotated
 import typer
 import uvicorn
 
+from repromend.daemon.auth import TOKEN_ENV, configured_token, is_loopback_host, token_problem
 from repromend.daemon.orchestrator.loop import HealingOrchestrator
 from repromend.daemon.sandbox.runner import SandboxRunner
 from repromend.daemon.scope.ast_mapper import build_scope_context, match_agent_for_file
@@ -69,8 +70,21 @@ def validate_config(path: Path | None = None) -> None:
 
 
 @app.command()
-def serve(host: str = "0.0.0.0", port: int = 8787, reload: bool = False) -> None:
-    """Inicia o daemon HTTP de ingestão de eventos."""
+def serve(host: str = "127.0.0.1", port: int = 8787, reload: bool = False) -> None:
+    """Inicia o daemon HTTP de ingestão de eventos e o painel (/ui)."""
+    token = configured_token()
+    problem = token_problem(token)
+    if problem:
+        typer.echo(problem, err=True)
+        raise typer.Exit(code=2)
+    if token is None and not is_loopback_host(host):
+        typer.echo(
+            f"Recusado: --host {host} expõe o daemon na rede sem autenticação. "
+            f"Defina {TOKEN_ENV} ou use --host 127.0.0.1. Para gerar um token: "
+            'python -c "import secrets; print(secrets.token_urlsafe(32))"',
+            err=True,
+        )
+        raise typer.Exit(code=2)
     uvicorn.run("repromend.daemon.api:app", host=host, port=port, reload=reload)
 
 

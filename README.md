@@ -8,17 +8,24 @@ Em vez de expor o repositório inteiro para um agente genérico, você designa *
 
 ---
 
-## Status atual — Fase Inicial Concluída (v0.2.0)
+## Status — v0.2.0, pré-lançamento
 
-Toda a base funcional ponta a ponta para Python/FastAPI + Postgres está pronta:
+O ciclo completo já rodou num incidente real do ERP piloto (Python/FastAPI + PostgreSQL): o SDK capturou o erro, o agente do módulo reproduziu o bug num teste que falhava (RED), a correção passou em lint, reprodução, testes unitários e de contrato na sandbox (GREEN) e o rascunho do PR foi gerado.
 
-- **SDK leve (`repromend.sdk`):** Middleware ASGI puro com sanitização recursiva de PII e fingerprint determinístico.
-- **Ingestão e persistência (`daemon/api.py`, `cooldown.py`, `storage.py`):** Webhook `POST /events`, cooldown SQLite por fingerprint, salvamento de eventos/resultados em `.repromend/` e endpoint `GET /incidents`.
-- **Contexto cirúrgico (`scope/ast_mapper.py`):** Roteamento por `owner_paths`, leitura do módulo e extração de assinaturas públicas via `ast` para dependências `read_only_context`.
-- **Sandbox isolada (`sandbox/runner.py`):** Clone local no `commit_sha`, rede Docker `internal=True`, Postgres efêmero em `tmpfs` e execução sequencial (`setup -> lint -> repro -> unit -> contract`).
-- **Loop Red/Green (`orchestrator/loop.py`):** Contratos estruturados Pydantic v2 via LiteLLM, reprodução obrigatória do bug, guardrails contra escrita fora de escopo/*path traversal* e memória evolutiva do módulo.
-- **Entrega VCS (`vcs/github_pr.py`):** Abertura automática de branch, commits e Pull Request no GitHub via `PyGithub` (com modo *dry-run* local para testes sem token).
-- **CLI completo (`daemon/cli.py`):** `repromend init`, `validate-config`, `serve`, `smoke` e `replay`.
+Ainda não validado de ponta a ponta:
+
+- o ciclo com um LLM de API ou local (no piloto, as respostas foram dadas no **modo manual**);
+- a abertura de um PR real no GitHub (no piloto, só o rascunho local).
+
+O que existe hoje:
+
+- **SDK (`repromend.sdk`):** middleware ASGI que captura exceções não tratadas, redige campos sensíveis e envia o evento ao daemon sem atrasar a aplicação.
+- **Daemon (`repromend.daemon`):** `POST /events`, deduplicação por fingerprint com cooldown, histórico em `.repromend/` e acesso por token.
+- **Contexto por módulo:** cada agente declara `owner_paths` e `read_only_context` no `agent-scope.yaml`; o modelo recebe o código do módulo (o arquivo do erro sempre primeiro) e só as assinaturas públicas das dependências.
+- **Sandbox:** clone no `commit_sha` do incidente, rede Docker `internal=True`, `cap_drop=ALL`, Postgres efêmero em `tmpfs` e limite de tempo por comando.
+- **Loop RED/GREEN:** saídas estruturadas (Pydantic) via LiteLLM, reprodução obrigatória, guardrails de escopo e memória de invariantes por módulo.
+- **Entrega:** PR no GitHub com o teste de regressão e o patch, ou rascunho local em modo *dry-run*.
+- **Painel (`/ui`):** lista de incidentes, ciclo RED/GREEN, saída de cada comando da sandbox, trocas com o modelo e rascunho do PR, atualizado a cada 2 s.
 
 ---
 
@@ -29,7 +36,7 @@ repromend/
 ├── LICENSE / CONTRIBUTING.md / SECURITY.md
 ├── docs/
 │   ├── VISION_AND_MARKET.md               # Visão completa e comparativo de mercado
-│   ├── ARCHITECTURE.md                    # Arquitetura técnica da fase inicial
+│   ├── ARCHITECTURE.md                    # Arquitetura técnica e fluxo ponta a ponta
 │   ├── ERP_BENCHMARK_CASES.md             # Estratégia e 5 cases de benchmark no ERP piloto
 │   ├── ROADMAP.md                         # Roadmap Master (Fase Inicial + Índice Posterior)
 │   └── roadmaps/
@@ -47,27 +54,54 @@ repromend/
 
 ---
 
-## Instalação e comandos rápidos (PowerShell)
+## Começando (PowerShell)
 
 ```powershell
 python -m venv .venv
 .\.venv\Scripts\Activate.ps1
 pip install -e ".[sdk,daemon,dev]"
-ruff check src tests
 pytest -q
 ```
 
-### Comandos do CLI
+### 1. Declare os agentes
 
 ```powershell
-repromend init                                  # Gera agent-scope.yaml inicial
-repromend validate-config agent-scope.yaml      # Valida o contrato do arquivo
-repromend serve --host 0.0.0.0 --port 8787      # Sobe o daemon de ingestão
-repromend smoke C:\caminho\do\seu-erp         # Valida sandbox + Postgres tmpfs sem custo de LLM
-repromend replay .repromend\events\<id>.json   # Reexecuta um incidente salvo localmente
+repromend init                                # gera um agent-scope.yaml inicial
+repromend validate-config agent-scope.yaml    # valida o arquivo
+repromend smoke C:\caminho\do\seu-app        # testa sandbox + Postgres sem chamar o modelo
 ```
 
-### Plugar o SDK no ERP FastAPI (4 linhas)
+Veja um exemplo completo em [`examples/erp/agent-scope.yaml`](examples/erp/agent-scope.yaml).
+
+### 2. Escolha o modelo
+
+O ReproMend fala com o modelo pelo [LiteLLM](https://docs.litellm.ai/docs/providers), então serve qualquer provedor que ele suporte. Defina antes de subir o daemon:
+
+| Onde roda o modelo | Variáveis |
+| :--- | :--- |
+| API (Anthropic, OpenAI, Gemini…) | `LLM_MODEL=anthropic/claude-sonnet-5-5` e a chave do provedor (`ANTHROPIC_API_KEY`, …) |
+| Ollama em outra máquina da rede | `LLM_MODEL=ollama_chat/<modelo>` e `LLM_API_BASE=http://<ip>:11434` |
+| Sem modelo (modo manual) | `LLM_MODEL=manual/<nome>`: cada pedido vira um arquivo `.prompt.md` em `.repromend/llm/<evento>/` e o daemon espera o `.response.json` ao lado |
+
+Modelos pequenos costumam errar o formato das respostas estruturadas; prefira um modelo forte em código.
+
+### 3. Suba o daemon e abra o painel
+
+```powershell
+$env:REPROMEND_REPO_PATH = "C:\caminho\do\seu-app"
+repromend serve                               # 127.0.0.1:8787, painel em http://127.0.0.1:8787/ui
+```
+
+Por padrão o daemon escuta só em `127.0.0.1` e, sem token, só atende a própria máquina. Para aceitar eventos de outro host ou container, defina um token (mínimo 16 caracteres) no daemon e na aplicação:
+
+```powershell
+$env:REPROMEND_TOKEN = python -c "import secrets; print(secrets.token_urlsafe(32))"
+repromend serve --host 0.0.0.0                # recusa subir em 0.0.0.0 sem REPROMEND_TOKEN
+```
+
+Com token, o painel pede o valor uma vez por aba.
+
+### 4. Plugue o SDK na aplicação (FastAPI/ASGI)
 
 ```python
 from fastapi import FastAPI
@@ -79,6 +113,32 @@ app.add_middleware(
     redact_fields=["cpf", "cnpj", "senha", "token_acesso"],
 )
 ```
+
+O middleware só age com `REPROMEND_ENABLED=true` e lê `REPROMEND_DAEMON_URL`, `REPROMEND_TOKEN` e `REPROMEND_COMMIT_SHA` do ambiente. Use em desenvolvimento ou *staging*: o evento leva o stack trace e a requisição (já redigida).
+
+### Outros comandos
+
+```powershell
+repromend replay .repromend\events\<id>.json   # reexecuta um incidente salvo
+```
+
+Todas as variáveis estão em [`.env.example`](.env.example).
+
+---
+
+## Segurança
+
+- O daemon recebe stack traces e mostra código no painel: mantenha-o em `127.0.0.1` ou protegido por `REPROMEND_TOKEN`, numa rede confiável.
+- O código do módulo afetado vai para o modelo que você configurar. Se o código não pode sair da sua rede, use um modelo local (Ollama) ou o modo manual.
+- Nenhuma correção é aplicada sozinha: tudo chega como Pull Request para revisão humana.
+
+Mais detalhes e como reportar falhas em [SECURITY.md](SECURITY.md).
+
+## Limitações conhecidas
+
+- Só Python, com aplicações ASGI (FastAPI/Starlette) e testes em `pytest`.
+- O contexto enviado ao modelo é lido da cópia de trabalho do repositório, não do `commit_sha` do incidente; a sandbox, sim, roda no commit do incidente.
+- Os eventos são processados um a um, no mesmo processo do daemon (sem fila externa).
 
 ---
 

@@ -4,6 +4,10 @@ O **ReproMend** interage com stack traces de runtime, código-fonte e automaçã
 
 ## Controles ativos na fase inicial (v0.2)
 
+- **Acesso ao daemon:** com `REPROMEND_TOKEN` (mínimo 16 caracteres), `POST /events` e a API do painel exigem `Authorization: Bearer <token>`, comparado em tempo constante. Sem token, o daemon só atende a própria máquina e `repromend serve` recusa escutar fora de `127.0.0.1`. O exemplo de Docker Compose publica a porta só em `127.0.0.1` e exige o token.
+  - Sem token, além do cliente ser da própria máquina, o cabeçalho `Host` também precisa ser (`127.0.0.1`, `localhost` ou `[::1]`), o que barra *DNS rebinding* a partir do navegador.
+  - Atrás de um proxy reverso na mesma máquina, todo acesso chega como local: nesse caso, defina `REPROMEND_TOKEN`.
+  - O token viaja em texto puro no HTTP: fora da máquina, use uma rede interna (como a do Compose) ou HTTPS no proxy.
 - **Sanitização na borda (SDK):** `repromend.sdk.sanitizer` redige recursivamente chaves sensíveis (`password`, `token`, `authorization`, `cpf`, `cnpj`, `api_key`, etc.) antes do payload sair da aplicação alvo.
 - **Montagem somente leitura:** O repositório alvo é montado como `:ro` no daemon; toda modificação ocorre em um clone temporário descartável.
 - **Isolamento de rede da sandbox:** Containers de validação sobem em rede Docker efêmera `internal=True` (sem saída para a internet), com `cap_drop=["ALL"]`, `pids_limit=128` e limites de CPU/RAM.

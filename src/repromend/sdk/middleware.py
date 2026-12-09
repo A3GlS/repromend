@@ -33,6 +33,7 @@ class ReproMendMiddleware:
         redact_fields: list[str] | None = None,
         max_body_bytes: int = 16_384,
         enabled: bool | None = None,
+        token: str | None = None,
     ) -> None:
         self.app = app
         self.daemon_url = daemon_url or os.getenv(
@@ -48,6 +49,8 @@ class ReproMendMiddleware:
             if enabled is not None
             else os.getenv("REPROMEND_ENABLED", "false").lower() == "true"
         )
+        # Mesmo valor de REPROMEND_TOKEN no daemon; sem ele, o daemon só aceita a própria máquina.
+        self.token = token or os.getenv("REPROMEND_TOKEN") or None
         self._background_tasks: set[asyncio.Task[None]] = set()
 
     async def __call__(self, scope: dict[str, Any], receive: Any, send: Any) -> None:
@@ -134,7 +137,10 @@ class ReproMendMiddleware:
     async def _send_event(self, event: ErrorEvent) -> None:
         try:
             async with httpx.AsyncClient(timeout=2.0) as client:
-                await client.post(self.daemon_url, json=event.model_dump(mode="json"))
+                headers = {"Authorization": f"Bearer {self.token}"} if self.token else {}
+                await client.post(
+                    self.daemon_url, json=event.model_dump(mode="json"), headers=headers
+                )
         except Exception:
             # Falha no daemon jamais pode afetar a estabilidade da aplicação alvo
             return

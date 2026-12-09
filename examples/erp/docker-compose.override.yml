@@ -5,11 +5,13 @@ services:
       - REPROMEND_ENABLED=true
       - REPROMEND_DAEMON_URL=http://repromend-daemon:8787/events
       - REPROMEND_COMMIT_SHA=${GIT_SHA:-HEAD}
+      - REPROMEND_TOKEN=${REPROMEND_TOKEN:?defina REPROMEND_TOKEN no .env}
 
   repromend-daemon:
     build: ../repromend
     ports:
-      - "8787:8787"
+      # Só a própria máquina chega ao painel; o ERP fala com o daemon pela rede do compose.
+      - "127.0.0.1:8787:8787"
     volumes:
       - /var/run/docker.sock:/var/run/docker.sock
       - .:/workspace/repo:ro
@@ -17,9 +19,11 @@ services:
       - REPROMEND_REPO_PATH=/workspace/repo
       - REPROMEND_SCOPE_FILE=/workspace/repo/agent-scope.yaml
       - REPROMEND_STATE_DIR=/app/.repromend
-      - LLM_MODEL=${LLM_MODEL:-anthropic/claude-3-7-sonnet-20250219}
+      - REPROMEND_TOKEN=${REPROMEND_TOKEN:?defina REPROMEND_TOKEN no .env}
+      - LLM_MODEL=${LLM_MODEL:-anthropic/claude-sonnet-5-5}
       - ANTHROPIC_API_KEY=${ANTHROPIC_API_KEY:-}
       - OPENAI_API_KEY=${OPENAI_API_KEY:-}
+      - LLM_API_BASE=${LLM_API_BASE:-}
       - GITHUB_TOKEN=${GITHUB_TOKEN:-}
       - GITHUB_REPO=${GITHUB_REPO:-}
       - GITHUB_BASE_BRANCH=${GITHUB_BASE_BRANCH:-main}

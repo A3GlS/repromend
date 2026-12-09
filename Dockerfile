@@ -16,4 +16,6 @@ RUN pip install --no-cache-dir ".[daemon]"
 
 EXPOSE 8787
 
-CMD ["uvicorn", "repromend.daemon.api:app", "--host", "0.0.0.0", "--port", "8787"]
+# Dentro do container o daemon escuta em todas as interfaces: por isso o "serve" exige
+# REPROMEND_TOKEN e recusa subir sem ele.
+CMD ["repromend", "serve", "--host", "0.0.0.0", "--port", "8787"]

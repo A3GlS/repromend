@@ -6,9 +6,10 @@ import os
 from pathlib import Path
 from typing import Any
 
-from fastapi import BackgroundTasks, FastAPI, HTTPException
+from fastapi import BackgroundTasks, Depends, FastAPI, HTTPException
 from fastapi.responses import HTMLResponse, RedirectResponse
 
+from repromend.daemon.auth import configured_token, require_access, token_problem
 from repromend.daemon.cooldown import CooldownStore
 from repromend.daemon.orchestrator.loop import HealingOrchestrator
 from repromend.daemon.sandbox.runner import SandboxRunner
@@ -25,6 +26,13 @@ SCOPE_FILE = Path(os.getenv("REPROMEND_SCOPE_FILE", str(REPO_PATH / "agent-scope
 STATE_DIR = Path(os.getenv("REPROMEND_STATE_DIR", ".repromend"))
 LLM_MODEL = os.getenv("LLM_MODEL", DEFAULT_LLM_MODEL)
 LLM_API_BASE = os.getenv("LLM_API_BASE") or None
+
+_TOKEN_PROBLEM = token_problem(configured_token())
+if _TOKEN_PROBLEM:
+    raise RuntimeError(_TOKEN_PROBLEM)
+
+# Recebem eventos (custam LLM e containers) ou expõem código e stack traces.
+PROTECTED = [Depends(require_access)]
 
 app = FastAPI(title="ReproMend Daemon", version="0.2.0")
 cooldown_store = CooldownStore(STATE_DIR / "state.db")
@@ -99,12 +107,12 @@ def health() -> dict[str, str]:
     return {"status": "ok", "version": "0.2.0"}
 
 
-@app.get("/incidents")
+@app.get("/incidents", dependencies=PROTECTED)
 def list_incidents(limit: int = 20) -> dict[str, list[dict[str, Any]]]:
     return {"incidents": event_store.list_recent_outcomes(limit=limit)}
 
 
-@app.post("/events", status_code=202)
+@app.post("/events", status_code=202, dependencies=PROTECTED)
 def ingest_event(event: ErrorEvent, background_tasks: BackgroundTasks) -> dict[str, str]:
     if not is_safe_event_id(event.event_id):
         raise HTTPException(status_code=422, detail="event_id inválido")
@@ -141,7 +149,7 @@ def ui() -> HTMLResponse:
     return HTMLResponse(UI_PAGE.read_text(encoding="utf-8"))
 
 
-@app.get("/api/info")
+@app.get("/api/info", dependencies=PROTECTED)
 def info() -> dict[str, Any]:
     try:
         agents = [agent.name for agent in load_scope_config(SCOPE_FILE).agents]
@@ -156,12 +164,12 @@ def info() -> dict[str, Any]:
     }
 
 
-@app.get("/api/incidents")
+@app.get("/api/incidents", dependencies=PROTECTED)
 def api_incidents(limit: int = 50) -> dict[str, list[dict[str, Any]]]:
     return {"incidents": event_store.list_incidents(limit=limit)}
 
 
-@app.get("/api/incidents/{event_id}")
+@app.get("/api/incidents/{event_id}", dependencies=PROTECTED)
 def api_incident(event_id: str) -> dict[str, Any]:
     detail = event_store.incident_detail(event_id)
     if detail is None:

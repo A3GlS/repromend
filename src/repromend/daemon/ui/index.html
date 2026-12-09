@@ -26,6 +26,14 @@
   header .meta { color: var(--muted); font-size: 12px; display: flex; gap: 14px; flex-wrap: wrap; }
   .live { width: 8px; height: 8px; border-radius: 50%; background: var(--ok); display: inline-block; }
   .live.off { background: var(--bad); }
+  #auth { padding: 12px 20px; border-bottom: 1px solid var(--line); background: var(--panel);
+          display: flex; gap: 10px; align-items: center; flex-wrap: wrap; font-size: 13px; }
+  #auth[hidden] { display: none; }
+  #auth input { font: inherit; padding: 5px 8px; border: 1px solid var(--line); border-radius: 6px;
+                background: var(--bg); color: var(--ink); min-width: 240px; }
+  #auth button { font: inherit; padding: 5px 12px; border: 0; border-radius: 6px;
+                 background: var(--accent); color: #fff; cursor: pointer; }
+  #auth .note { color: var(--muted); }
   main { display: grid; grid-template-columns: minmax(220px, 320px) minmax(0, 1fr);
          height: calc(100vh - 53px); }
   #list { border-right: 1px solid var(--line); overflow-y: auto; background: var(--panel); }
@@ -91,6 +99,7 @@
   <h1>ReproMend · painel</h1>
   <div class="meta" id="meta"></div>
 </header>
+<form id="auth" hidden></form>
 <main>
   <nav id="list"><div class="empty">Carregando…</div></nav>
   <section id="detail"><div class="placeholder">Escolha um incidente à esquerda.</div></section>
@@ -152,8 +161,43 @@ function copyButton(text) {
             "copiar");
 }
 
+// Token do daemon (REPROMEND_TOKEN): fica só nesta aba (sessionStorage), nunca na URL.
+const TOKEN_KEY = "repromend-token";
+
+function showAuth(message, askToken) {
+  const form = document.getElementById("auth");
+  if (!form.hidden) return;
+  const children = [el("span", { class: "note" }, message)];
+  if (askToken) {
+    children.push(
+      el("input", { type: "password", name: "token", placeholder: "REPROMEND_TOKEN",
+                    autocomplete: "off", "aria-label": "token do daemon" }),
+      el("button", { type: "submit" }, "entrar"));
+  }
+  form.replaceChildren(...children);
+  form.onsubmit = (ev) => {
+    ev.preventDefault();
+    const value = form.elements.token.value.trim();
+    if (!value) return;
+    sessionStorage.setItem(TOKEN_KEY, value);
+    form.hidden = true;
+    loadInfo();
+    refresh();
+  };
+  form.hidden = false;
+  if (askToken) form.elements.token.focus();
+}
+
 async function getJson(url) {
-  const response = await fetch(url, { cache: "no-store" });
+  const token = sessionStorage.getItem(TOKEN_KEY);
+  const headers = token ? { Authorization: `Bearer ${token}` } : {};
+  const response = await fetch(url, { cache: "no-store", headers });
+  if (response.status === 401) {
+    if (token) sessionStorage.removeItem(TOKEN_KEY);
+    showAuth(token ? "Token recusado. Tente de novo:" : "Este daemon exige token:", true);
+  } else if (response.status === 403) {
+    showAuth("O daemon está sem REPROMEND_TOKEN e só atende a própria máquina.", false);
+  }
   if (!response.ok) throw new Error(`${response.status} ${url}`);
   return response.json();
 }
