@@ -40,11 +40,29 @@ def redact_value(data: Any, extra_keys: set[str] | None = None) -> Any:
     return data
 
 
+# Quadros de fora da aplicação (bibliotecas, stdlib) vão sem o caminho absoluto da máquina:
+# só "<external>/" mais o trecho depois de site-packages, ou o nome do arquivo.
+EXTERNAL_PREFIX = "<external>/"
+
+
 def normalize_path(filename: str, app_root: Path) -> str:
+    path = Path(filename)
     try:
-        return Path(filename).resolve().relative_to(app_root.resolve()).as_posix()
-    except ValueError:
-        return Path(filename).as_posix()
+        relative = path.resolve().relative_to(app_root.resolve()).as_posix()
+    except (ValueError, OSError):
+        relative = None
+    if relative is not None and "site-packages" not in Path(relative).parts:
+        return relative
+    parts = path.as_posix().split("/")
+    if "site-packages" in parts:
+        tail = parts[len(parts) - parts[::-1].index("site-packages") :]
+        return EXTERNAL_PREFIX + "/".join(tail)
+    return EXTERNAL_PREFIX + path.name
+
+
+def is_app_frame(filename: str) -> bool:
+    """Quadro do código da própria aplicação (candidato a arquivo culpado)."""
+    return not filename.startswith(EXTERNAL_PREFIX) and filename != "unknown"
 
 
 def build_fingerprint(exception_type: str, culprit_file: str, culprit_function: str) -> str:

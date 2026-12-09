@@ -1,5 +1,7 @@
 # ReproMend
 
+<p align="center"><img src="docs/assets/repromend.gif" width="640" alt="Animação em pixel art: um bug entra num módulo, o agente reproduz o erro num teste (RED), corrige e passa em lint, unit e contrato (GREEN) e entrega um Pull Request." /></p>
+
 > **Guardião autônomo open-source de debug em tempo real com escopo declarativo por módulo.**
 
 O **ReproMend** é uma alternativa open-source, *self-hosted* e agnóstica de telemetria/LLM a ferramentas proprietárias como *Sentry Seer Autofix* e *Datadog Bits Code*.

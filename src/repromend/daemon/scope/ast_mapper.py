@@ -75,6 +75,32 @@ def memory_file_for(state_dir: Path, agent_name: str) -> Path:
     return state_dir / "memory" / f"{agent_name}.md"
 
 
+def _python_files_matching(repo_root: Path, pattern: str) -> list[Path]:
+    """Arquivos .py do repositório que casam com o padrão, na mesma regra (fnmatch) usada
+    para rotear o evento ao agente.
+
+    Não usa Path.glob: antes do Python 3.13, "**" no glob só devolve pastas, e o agente
+    ficava sem os arquivos do módulo.
+    """
+    parts = normalize_repo_path(pattern).split("/")
+    fixed: list[str] = []
+    for part in parts:
+        if any(ch in part for ch in "*?["):
+            break
+        fixed.append(part)
+    base = repo_root.joinpath(*fixed) if fixed else repo_root
+    if base.is_file():
+        return [base] if base.suffix == ".py" else []
+    if not base.is_dir():
+        return []
+    matches = [
+        path
+        for path in base.rglob("*.py")
+        if path.is_file() and fnmatch(path.relative_to(repo_root).as_posix(), pattern)
+    ]
+    return sorted(matches)
+
+
 def build_scope_context(
     repo_root: Path,
     agent: AgentScopeConfig,
@@ -99,10 +125,11 @@ def build_scope_context(
     if culprit_code and any(fnmatch(culprit_rel, pattern) for pattern in agent.owner_paths):
         scope_files[culprit_rel] = culprit_code
     for pattern in agent.owner_paths:
-        for path in sorted(repo_root.glob(pattern)):
-            if path.is_file() and path.suffix == ".py" and len(scope_files) < max_scope_files:
-                rel = path.relative_to(repo_root).as_posix()
-                scope_files.setdefault(rel, path.read_text(encoding="utf-8", errors="replace"))
+        for path in _python_files_matching(repo_root, pattern):
+            if len(scope_files) >= max_scope_files:
+                break
+            rel = path.relative_to(repo_root).as_posix()
+            scope_files.setdefault(rel, path.read_text(encoding="utf-8", errors="replace"))
 
     read_only_signatures: dict[str, str] = {}
     for rel_path in agent.read_only_context:

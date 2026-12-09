@@ -1,0 +1,47 @@
+name: CI
+
+on:
+  push:
+    branches: [main, branch-main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  tests:
+    name: Testes (Python ${{ matrix.python }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        python: ["3.11", "3.12", "3.13"]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python }}
+          cache: pip
+      - run: pip install -e ".[sdk,daemon,dev]"
+      - run: ruff check .
+      - run: pytest -q
+
+  demo:
+    name: Demo (testes e sandbox Docker)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - run: pip install -e ".[sdk,daemon,dev]"
+      - name: Testes da demo (com o bug, eles passam)
+        working-directory: examples/demo
+        run: python -m pytest -q -p no:cacheprovider
+      - name: Prepara o repositório da demo
+        run: python examples/demo/prepare.py "$RUNNER_TEMP/demo"
+      - name: Imagem da sandbox
+        run: docker build -f "$RUNNER_TEMP/demo/Dockerfile.sandbox" -t repromend-demo-sandbox:dev "$RUNNER_TEMP/demo"
+      - name: Smoke na sandbox (lint, unit e contrato sem modelo)
+        run: repromend smoke "$RUNNER_TEMP/demo"

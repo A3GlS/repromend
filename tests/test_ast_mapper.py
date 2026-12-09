@@ -65,3 +65,25 @@ def test_culprit_file_always_in_scope_and_first(tmp_path: Path) -> None:
         "app/modules/estoque/zz_turnover.py",
         "app/modules/estoque/a.py",
     ]
+
+
+def test_module_files_are_found_in_subfolders(tmp_path: Path) -> None:
+    # Path.glob("**") só devolve pastas antes do Python 3.13: o escopo ficava vazio.
+    mod_dir = tmp_path / "app" / "modules" / "estoque"
+    (mod_dir / "sub").mkdir(parents=True)
+    (mod_dir / "a.py").write_text("# a\n", encoding="utf-8")
+    (mod_dir / "sub" / "b.py").write_text("# b\n", encoding="utf-8")
+    (mod_dir / "notes.txt").write_text("x\n", encoding="utf-8")
+    (tmp_path / "app" / "other.py").write_text("# fora\n", encoding="utf-8")
+    agent = AgentScopeConfig(
+        name="estoque-guardian",
+        owner_paths=["app/modules/estoque/**"],
+        test_commands=TestCommandsConfig(unit="pytest"),
+    )
+
+    bundle = build_scope_context(tmp_path, agent, "app/modules/estoque/a.py", tmp_path)
+
+    assert sorted(bundle.scope_files) == [
+        "app/modules/estoque/a.py",
+        "app/modules/estoque/sub/b.py",
+    ]

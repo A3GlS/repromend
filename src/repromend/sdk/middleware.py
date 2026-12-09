@@ -14,7 +14,12 @@ from urllib.parse import parse_qsl
 import httpx
 
 from repromend.schemas.events import ErrorEvent, RequestContext, StackFrame
-from repromend.sdk.sanitizer import build_fingerprint, normalize_path, redact_value
+from repromend.sdk.sanitizer import (
+    build_fingerprint,
+    is_app_frame,
+    normalize_path,
+    redact_value,
+)
 
 ASGIApp = Callable[
     [dict[str, Any], Callable[..., Awaitable[Any]], Callable[..., Awaitable[Any]]],
@@ -87,11 +92,7 @@ class ReproMendMiddleware:
             for entry in tb_entries
         ]
 
-        app_frames = [
-            f
-            for f in frames
-            if not f.filename.startswith("/") and "site-packages" not in f.filename
-        ]
+        app_frames = [f for f in frames if is_app_frame(f.filename)]
         fallback = StackFrame(filename="unknown", lineno=0, function="unknown")
         culprit = app_frames[-1] if app_frames else (frames[-1] if frames else fallback)
 
