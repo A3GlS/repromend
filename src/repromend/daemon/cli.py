@@ -8,11 +8,13 @@ from typing import Annotated
 import typer
 import uvicorn
 
+from repromend.daemon import alerts
 from repromend.daemon.auth import TOKEN_ENV, configured_token, is_loopback_host, token_problem
 from repromend.daemon.orchestrator.loop import HealingOrchestrator
 from repromend.daemon.sandbox.runner import SandboxRunner
 from repromend.daemon.scope.ast_mapper import build_scope_context, match_agent_for_file
 from repromend.daemon.storage import EventStore
+from repromend.daemon.triage import triage_event
 from repromend.daemon.vcs.github_pr import GitHubPRCreator
 from repromend.schemas.config import DEFAULT_LLM_MODEL, load_scope_config
 
@@ -152,6 +154,10 @@ def replay(
     open_pr: Annotated[
         bool, typer.Option(help="Abre PR real no GitHub em vez de salvar rascunho")
     ] = False,
+    skip_triage: Annotated[
+        bool,
+        typer.Option(help="Roda o ciclo mesmo se a triagem disser que a falha é externa"),
+    ] = False,
 ) -> None:
     """Reexecuta localmente um ErrorEvent salvo para depurar prompts e correções."""
     resolved_repo = (repo_path or Path(os.getenv("REPROMEND_REPO_PATH", "."))).resolve()
@@ -163,6 +169,14 @@ def replay(
     store = EventStore(resolved_state)
     event = store.load_event(event_file)
     agent = match_agent_for_file(event.culprit_file, config)
+
+    diagnosis = None if skip_triage else triage_event(event, config)
+    if diagnosis is not None:
+        typer.echo(f"Problema externo ({diagnosis.service}), não é bug no código.")
+        typer.echo(diagnosis.diagnosis)
+        typer.echo(f"O que fazer: {diagnosis.action}")
+        typer.echo(f"Regra: {diagnosis.rule}. Use --skip-triage para rodar o ciclo mesmo assim.")
+        return
 
     if agent is None:
         typer.echo(f"Arquivo '{event.culprit_file}' fora de qualquer owner_paths.", err=True)
@@ -201,3 +215,37 @@ def replay(
         typer.echo(outcome.last_stderr[:1500])
 
     store.save_outcome(event.event_id, agent.name, outcome, pr_result)
+
+
+@app.command("alert-test")
+def alert_test() -> None:
+    """Envia um alerta de exemplo para REPROMEND_ALERT_WEBHOOK_URL (confere o receptor)."""
+    from repromend.schemas.events import ErrorEvent, ExternalDiagnosis
+
+    url = alerts.webhook_url()
+    if url is None:
+        typer.echo(f"Defina {alerts.ALERT_URL_ENV} com uma URL http(s).", err=True)
+        raise typer.Exit(code=1)
+    event = ErrorEvent(
+        event_id="alerttest",
+        fingerprint="alerttest",
+        environment="teste",
+        exception_type="ReadTimeout",
+        exception_message="The read operation timed out",
+        culprit_file="app/clientes/sync.py",
+        culprit_function="sincronizar_clientes",
+        frames=[],
+    )
+    diagnosis = ExternalDiagnosis(
+        service="API de exemplo",
+        category="timeout",
+        diagnosis="A chamada ao serviço api.exemplo.com passou do tempo limite.",
+        action="Este é um alerta de teste do ReproMend: nada a fazer.",
+        host="api.exemplo.com",
+        rule="alert-test",
+    )
+    payload = alerts.build_alert(event, "external", diagnosis=diagnosis)
+    ok, detail = alerts.send_alert(payload, url, os.getenv(alerts.ALERT_TOKEN_ENV) or None)
+    typer.echo(f"Alerta de teste: {detail}")
+    if not ok:
+        raise typer.Exit(code=1)

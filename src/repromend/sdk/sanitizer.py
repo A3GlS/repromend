@@ -2,8 +2,10 @@
 # Copyright (c) 2026 Vitor Alberto Boarreto
 
 import hashlib
+import re
 from pathlib import Path
 from typing import Any
+from urllib.parse import urlsplit
 
 DEFAULT_SENSITIVE_KEYS = {
     "password",
@@ -58,6 +60,31 @@ def normalize_path(filename: str, app_root: Path) -> str:
         tail = parts[len(parts) - parts[::-1].index("site-packages") :]
         return EXTERNAL_PREFIX + "/".join(tail)
     return EXTERNAL_PREFIX + path.name
+
+
+# Chaves de API costumam ir na query string ("?api_key=..."): URLs saem sem query,
+# fragmento e usuário/senha.
+_URL_EXTRAS = re.compile(
+    r"(https?://)(?:[^\s'\"<>/@]+@)?([^\s'\"<>?#]+)(?:[?#](?:[^\s'\"<>]*[^\s'\"<>.,;:!)\]])?)?"
+)
+
+
+def strip_url_secrets(text: str) -> str:
+    """Tira query string, fragmento e usuário/senha das URLs citadas num texto."""
+    return _URL_EXTRAS.sub(r"\1\2", text)
+
+
+def clean_url(value: object) -> str | None:
+    """`esquema://host[:porta]/caminho`, sem query, fragmento nem credenciais."""
+    try:
+        parts = urlsplit(str(value))
+        port = parts.port
+    except ValueError:
+        return None
+    if not parts.scheme or not parts.hostname:
+        return None
+    netloc = parts.hostname + (f":{port}" if port else "")
+    return f"{parts.scheme}://{netloc}{parts.path}"
 
 
 def is_app_frame(filename: str) -> bool:

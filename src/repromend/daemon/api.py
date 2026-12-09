@@ -9,15 +9,17 @@ from typing import Any
 from fastapi import BackgroundTasks, Depends, FastAPI, HTTPException
 from fastapi.responses import HTMLResponse, RedirectResponse
 
+from repromend.daemon.alerts import build_alert, notify
 from repromend.daemon.auth import configured_token, require_access, token_problem
 from repromend.daemon.cooldown import CooldownStore
-from repromend.daemon.orchestrator.loop import HealingOrchestrator
+from repromend.daemon.orchestrator.loop import HealingOrchestrator, HealingOutcome
 from repromend.daemon.sandbox.runner import SandboxRunner
 from repromend.daemon.scope.ast_mapper import build_scope_context, match_agent_for_file
 from repromend.daemon.storage import EventStore, is_safe_event_id
+from repromend.daemon.triage import external_fingerprint, triage_event
 from repromend.daemon.vcs.github_pr import GitHubPRCreator
 from repromend.schemas.config import DEFAULT_LLM_MODEL, load_scope_config
-from repromend.schemas.events import ErrorEvent
+from repromend.schemas.events import ErrorEvent, ExternalDiagnosis
 
 logger = logging.getLogger("repromend.daemon")
 
@@ -39,6 +41,8 @@ cooldown_store = CooldownStore(STATE_DIR / "state.db")
 event_store = EventStore(STATE_DIR)
 
 UI_PAGE = Path(__file__).parent / "ui" / "index.html"
+# Um alerta por serviço externo a cada N minutos (quando o erro não cai em nenhum agente).
+EXTERNAL_COOLDOWN_MINUTES = 20
 
 
 def _run_healing_job(event: ErrorEvent) -> None:
@@ -50,7 +54,24 @@ def _run_healing_job(event: ErrorEvent) -> None:
     except Exception as exc:
         # Sem isso a falha some no log do BackgroundTasks e o painel fica "em andamento".
         logger.exception("Incidente %s falhou", event.event_id)
-        progress("error", {"message": f"{type(exc).__name__}: {exc}"})
+        detail = f"{type(exc).__name__}: {exc}"
+        progress("error", {"message": detail})
+        notify(build_alert(event, "error", error=detail), progress)
+
+
+def _run_external_job(event: ErrorEvent, diagnosis: ExternalDiagnosis, agent: str | None) -> None:
+    """Falha de terceiros: registra o diagnóstico e avisa, sem LLM, sandbox nem PR."""
+
+    def progress(step: str, data: dict[str, Any]) -> None:
+        event_store.append_progress(event.event_id, step, data)
+
+    progress("triage", diagnosis.model_dump(mode="json"))
+    outcome = HealingOutcome(status="external", iterations_used=0, external=diagnosis)
+    event_store.save_outcome(event.event_id, agent, outcome)
+    logger.info(
+        "Incidente %s é externo (%s): %s", event.event_id, diagnosis.service, diagnosis.rule
+    )
+    notify(build_alert(event, "external", agent_name=agent, diagnosis=diagnosis), progress)
 
 
 def _heal(event: ErrorEvent, progress: Any) -> None:
@@ -102,6 +123,16 @@ def _heal(event: ErrorEvent, progress: Any) -> None:
         outcome.iterations_used,
         pr_result.pr_url if pr_result and pr_result.pr_url else "draft/none",
     )
+    notify(
+        build_alert(
+            event,
+            "fixed" if outcome.status == "fixed" else "not_fixed",
+            agent_name=agent.name,
+            outcome=outcome,
+            pr_url=pr_result.pr_url if pr_result else None,
+        ),
+        progress,
+    )
 
 
 @app.get("/health")
@@ -120,6 +151,25 @@ def ingest_event(event: ErrorEvent, background_tasks: BackgroundTasks) -> dict[s
         raise HTTPException(status_code=422, detail="event_id inválido")
     config = load_scope_config(SCOPE_FILE)
     agent = match_agent_for_file(event.culprit_file, config)
+
+    # Triagem antes do escopo: a falha de um serviço de terceiros costuma nascer em código
+    # compartilhado (cliente HTTP, sessão do banco) que nenhum agente cuida.
+    diagnosis = triage_event(event, config)
+    if diagnosis is not None:
+        allowed = cooldown_store.should_process(
+            fingerprint=external_fingerprint(diagnosis),
+            agent_name="external",
+            cooldown_minutes=(
+                agent.guardrails.cooldown_minutes if agent else EXTERNAL_COOLDOWN_MINUTES
+            ),
+        )
+        if not allowed:
+            return {"status": "deduplicated", "external": diagnosis.service}
+        agent_name = agent.name if agent else None
+        event_store.save_event(event)
+        event_store.append_progress(event.event_id, "received", {"agent": agent_name})
+        background_tasks.add_task(_run_external_job, event, diagnosis, agent_name)
+        return {"status": "external", "service": diagnosis.service, "event_id": event.event_id}
 
     if agent is None:
         return {"status": "ignored", "reason": "file_outside_any_agent_scope"}

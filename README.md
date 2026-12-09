@@ -23,7 +23,9 @@ O que existe hoje:
 - **Contexto por módulo:** cada agente declara `owner_paths` e `read_only_context` no `agent-scope.yaml`; o modelo recebe o código do módulo (o arquivo do erro sempre primeiro) e só as assinaturas públicas das dependências.
 - **Sandbox:** clone no `commit_sha` do incidente, rede Docker `internal=True`, `cap_drop=ALL`, Postgres efêmero em `tmpfs` e limite de tempo por comando.
 - **Loop RED/GREEN:** saídas estruturadas (Pydantic) via LiteLLM, reprodução obrigatória, guardrails de escopo e memória de invariantes por módulo.
+- **Triagem de falhas externas:** timeout, limite de requisições (HTTP 429), provedor fora do ar, acesso bloqueado e banco inacessível (como um Supabase gratuito pausado) não são tratados como bug: viram um diagnóstico com a ação a tomar, sem modelo, sandbox nem PR.
 - **Entrega:** PR no GitHub com o teste de regressão e o patch, ou rascunho local em modo *dry-run*.
+- **Alertas:** um aviso por incidente (falha externa, correção pronta, correção que não passou ou erro no ciclo) por webhook, com o texto pronto para mensagem.
 - **Painel (`/ui`):** lista de incidentes, ciclo RED/GREEN, saída de cada comando da sandbox, trocas com o modelo e rascunho do PR, atualizado a cada 2 s.
 
 ---
@@ -120,10 +122,38 @@ app.add_middleware(
 
 O middleware só age com `REPROMEND_ENABLED=true` e lê `REPROMEND_DAEMON_URL`, `REPROMEND_TOKEN` e `REPROMEND_COMMIT_SHA` do ambiente. Use em desenvolvimento ou *staging*: o evento leva o stack trace e a requisição (já redigida).
 
+### 5. Falhas de terceiros e alertas
+
+Antes de acionar um agente, o daemon faz uma triagem. Se o erro vem de um serviço de terceiros, não há o que corrigir no código: o incidente fica como **externo** no painel, com o diagnóstico e o que fazer, e nenhum modelo, sandbox ou PR é usado. As regras prontas reconhecem:
+
+- timeout e conexão recusada ou sem DNS (`httpx`, `requests`, `aiohttp`);
+- respostas HTTP 429 (limite de requisições), 401/403 (acesso recusado) e 500/502/503/504;
+- banco inacessível (`psycopg`, `asyncpg`, SQLAlchemy), com orientação específica para o Supabase, que pausa projetos gratuitos sem uso.
+
+Declare os seus serviços no `agent-scope.yaml` para dar nome a eles e dizer o que fazer:
+
+```yaml
+external_services:
+  - name: "API do painel do recebedor"
+    hosts: ["*.recebedor.com.br"]          # com só hosts, vale para timeout, 429, 5xx...
+    action: "Ligar para o suporte do recebedor e pedir a liberação do acesso."
+  - name: "Recebedor (cota diária)"
+    message_contains: ["limite diário"]     # ou exception_types: ["httpx.ReadTimeout"]
+    action: "Pedir aumento da cota ao suporte."
+```
+
+A triagem roda antes da escolha do agente: uma falha externa no cliente HTTP ou na sessão do banco é avisada mesmo que nenhum agente cuide daquele arquivo. Cada serviço gera um aviso por cooldown, por mais vezes que a falha se repita.
+
+Para receber os avisos, aponte `REPROMEND_ALERT_WEBHOOK_URL` para um receptor (n8n, Make, Zapier ou um sistema seu, que podem repassar para WhatsApp, Telegram ou e-mail). O daemon faz um `POST` com JSON a cada desfecho: `external`, `fixed`, `not_fixed` ou `error`. O campo `text` já vem pronto para mensagem, `action` diz o que fazer e `panel_url` abre o incidente (com `REPROMEND_PUBLIC_URL`). Com `REPROMEND_ALERT_TOKEN`, o pedido leva `Authorization: Bearer <token>`. Para conferir o receptor:
+
+```powershell
+repromend alert-test
+```
+
 ### Outros comandos
 
 ```powershell
-repromend replay .repromend\events\<id>.json   # reexecuta um incidente salvo
+repromend replay .repromend\events\<id>.json   # reexecuta um incidente salvo (respeita a triagem; --skip-triage ignora)
 ```
 
 Todas as variáveis estão em [`.env.example`](.env.example).
@@ -135,6 +165,7 @@ Todas as variáveis estão em [`.env.example`](.env.example).
 - O daemon recebe stack traces e mostra código no painel: mantenha-o em `127.0.0.1` ou protegido por `REPROMEND_TOKEN`, numa rede confiável.
 - O código do módulo afetado vai para o modelo que você configurar. Se o código não pode sair da sua rede, use um modelo local (Ollama) ou o modo manual.
 - Nenhuma correção é aplicada sozinha: tudo chega como Pull Request para revisão humana.
+- URLs nas mensagens de erro saem do SDK sem query string nem usuário e senha (onde costumam ficar chaves de API). Os alertas levam a mensagem do erro e o local, nunca o corpo da requisição.
 
 Mais detalhes e como reportar falhas em [SECURITY.md](SECURITY.md).
 

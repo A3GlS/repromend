@@ -18,7 +18,7 @@ from repromend.daemon.scope.ast_mapper import (
     normalize_repo_path,
 )
 from repromend.schemas.config import AgentScopeConfig, SandboxConfig
-from repromend.schemas.events import ErrorEvent, SandboxResult
+from repromend.schemas.events import ErrorEvent, ExternalDiagnosis, SandboxResult
 
 SchemaT = TypeVar("SchemaT", bound=BaseModel)
 
@@ -52,13 +52,17 @@ class PatchProposal(BaseModel):
 
 
 class HealingOutcome(BaseModel):
-    status: Literal["fixed", "repro_failed", "max_iterations_exceeded", "guardrail_blocked"]
+    status: Literal[
+        "fixed", "repro_failed", "max_iterations_exceeded", "guardrail_blocked", "external"
+    ]
     iterations_used: int
     repro_test_path: str | None = None
     patches: dict[str, str] = Field(default_factory=dict)
     root_cause: str | None = None
     learned_invariant: str | None = None
     last_stderr: str | None = None
+    # Preenchido quando a triagem concluiu que o erro vem de um serviço de terceiros.
+    external: ExternalDiagnosis | None = None
 
 
 class HealingOrchestrator:

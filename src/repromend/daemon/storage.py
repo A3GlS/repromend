@@ -50,7 +50,7 @@ class EventStore:
     def save_outcome(
         self,
         event_id: str,
-        agent_name: str,
+        agent_name: str | None,
         outcome: BaseModel,
         pr_info: BaseModel | None = None,
     ) -> Path:

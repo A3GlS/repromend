@@ -54,7 +54,7 @@
   .badge { font-size: 11px; font-weight: 600; padding: 2px 8px; border-radius: 10px;
            white-space: nowrap; border: 1px solid currentColor; }
   .s-fixed { color: var(--ok); } .s-error, .s-repro_failed, .s-max_iterations_exceeded,
-  .s-guardrail_blocked { color: var(--bad); } .s-waiting_llm { color: var(--warn); }
+  .s-guardrail_blocked { color: var(--bad); } .s-waiting_llm, .s-external { color: var(--warn); }
   .s-running, .s-received { color: var(--run); }
   #detail { overflow-y: auto; padding: 20px 24px 60px; }
   #detail .placeholder { color: var(--muted); margin-top: 40px; text-align: center; }
@@ -110,7 +110,7 @@
 const STATUS = {
   received: "recebido", running: "em andamento", waiting_llm: "aguardando LLM",
   fixed: "corrigido", repro_failed: "não reproduziu", max_iterations_exceeded: "sem correção",
-  guardrail_blocked: "bloqueado", error: "erro", done: "concluído",
+  guardrail_blocked: "bloqueado", error: "erro", done: "concluído", external: "externo",
 };
 const STEP = {
   received: "Evento recebido", context_built: "Contexto do módulo montado",
@@ -119,9 +119,11 @@ const STEP = {
   sandbox_finished: "Sandbox terminou", repro_confirmed: "Bug reproduzido (RED)",
   repro_failed: "Bug não reproduzido", patch_proposed: "Correção proposta",
   guardrail_blocked: "Guardrail bloqueou", pr: "Pull Request", error: "Erro no ciclo",
+  triage: "Problema externo", alert: "Alerta",
 };
 
-let selected = null;
+// ?incident=<id> abre direto um incidente (é o link que vai no alerta).
+let selected = new URLSearchParams(location.search).get("incident");
 const openKeys = new Set();
 
 function el(tag, attrs, ...children) {
@@ -278,6 +280,8 @@ function describe(entry) {
     case "guardrail_blocked": return entry.reason;
     case "pr": return entry.message;
     case "error": return entry.message;
+    case "triage": return `${entry.service}: ${entry.diagnosis}`;
+    case "alert": return `${entry.sent ? "enviado" : "não enviado"} (${entry.kind}): ${entry.message}`;
     default: return "";
   }
 }
@@ -301,7 +305,8 @@ function timelineItem(entry, index) {
   return el("li", {},
     el("span", { class: "when" }, time(entry.at)),
     el("span", { class: `label ${entry.step === "error" || entry.step.endsWith("failed")
-      || entry.step === "guardrail_blocked" ? "bad" : ""}` }, STEP[entry.step] || entry.step),
+      || entry.step === "guardrail_blocked" || (entry.step === "alert" && !entry.sent)
+      ? "bad" : ""}` }, STEP[entry.step] || entry.step),
     el("div", { class: "info" }, describe(entry)), extra);
 }
 
@@ -322,7 +327,14 @@ function renderDetail(detail) {
     ev.request ? fold("request", "requisição (já redigida)", el("pre", {}, JSON.stringify(ev.request, null, 2))) : null,
   ));
 
-  cards.push(el("div", { class: "card" }, el("h2", {}, "Ciclo"),
+  const external = detail.outcome && detail.outcome.outcome && detail.outcome.outcome.external;
+  if (external) {
+    cards.push(el("div", { class: "banner" },
+      el("b", {}, `Problema externo: ${external.service} (não é bug no código)`),
+      el("p", {}, external.diagnosis),
+      el("p", {}, el("b", {}, "O que fazer: "), external.action),
+      el("div", { class: "info" }, `Sem LLM, sandbox nem PR. ${external.rule}`)));
+  } else cards.push(el("div", { class: "card" }, el("h2", {}, "Ciclo"),
     el("div", { class: "steps" }, phaseSteps(detail).map(([name, state, hint]) =>
       el("div", { class: `step ${state}` }, el("b", {}, name), hint)))));
 

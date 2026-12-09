@@ -5,7 +5,7 @@ from pathlib import Path
 from typing import Literal
 
 import yaml
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, model_validator
 
 DEFAULT_LLM_MODEL = "anthropic/claude-sonnet-5-5"
 
@@ -63,10 +63,48 @@ class AgentScopeConfig(BaseModel):
     guardrails: GuardrailsConfig = Field(default_factory=GuardrailsConfig)
 
 
+class ExternalServiceConfig(BaseModel):
+    """Serviço de terceiros (API, banco gerenciado...) e o que fazer quando ele falha.
+
+    Com só `hosts`, o serviço é reconhecido quando uma falha de rede ou de disponibilidade
+    (timeout, conexão recusada, HTTP 429/5xx, banco inacessível) acontece num desses
+    hosts. Com `exception_types` ou `message_contains`, essas regras bastam (somadas a
+    `hosts`, se houver).
+    """
+
+    name: str
+    hosts: list[str] = Field(
+        default_factory=list,
+        description='Hosts, aceitando curinga: "api.recebedor.com.br", "*.supabase.co".',
+    )
+    exception_types: list[str] = Field(
+        default_factory=list,
+        description='Tipos de exceção, curtos ou com módulo: "ReadTimeout", "httpx.ReadTimeout".',
+    )
+    message_contains: list[str] = Field(
+        default_factory=list,
+        description="Trechos da mensagem de erro (sem diferenciar maiúsculas).",
+    )
+    diagnosis: str | None = None
+    action: str
+
+    @model_validator(mode="after")
+    def _has_a_rule(self) -> "ExternalServiceConfig":
+        if not (self.hosts or self.exception_types or self.message_contains):
+            raise ValueError(
+                f"external_services '{self.name}': declare hosts, exception_types ou "
+                "message_contains"
+            )
+        return self
+
+
 class ScopeFileConfig(BaseModel):
     version: Literal[1] = 1
     sandbox: SandboxConfig = Field(default_factory=SandboxConfig)
     agents: list[AgentScopeConfig] = Field(min_length=1)
+    # Triagem: erros de terceiros viram alerta com a ação a tomar, sem LLM nem PR.
+    external_services: list[ExternalServiceConfig] = Field(default_factory=list)
+    builtin_external_rules: bool = True
 
 
 def load_scope_config(path: str | Path = "agent-scope.yaml") -> ScopeFileConfig:

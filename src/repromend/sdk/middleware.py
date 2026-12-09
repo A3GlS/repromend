@@ -13,18 +13,68 @@ from urllib.parse import parse_qsl
 
 import httpx
 
-from repromend.schemas.events import ErrorEvent, RequestContext, StackFrame
+from repromend.schemas.events import ErrorEvent, ExceptionInfo, RequestContext, StackFrame
 from repromend.sdk.sanitizer import (
     build_fingerprint,
+    clean_url,
     is_app_frame,
     normalize_path,
     redact_value,
+    strip_url_secrets,
 )
 
 ASGIApp = Callable[
     [dict[str, Any], Callable[..., Awaitable[Any]], Callable[..., Awaitable[Any]]],
     Awaitable[None],
 ]
+
+MAX_CAUSES = 5
+MAX_CAUSE_MESSAGE = 1000
+
+
+def _safe_attr(obj: Any, name: str) -> Any:
+    try:
+        return getattr(obj, name, None)
+    except Exception:  # httpx levanta RuntimeError quando `.request` não foi definido
+        return None
+
+
+def exception_info(exc: BaseException) -> ExceptionInfo:
+    """Tipo, módulo, mensagem, URL chamada e status HTTP de uma exceção.
+
+    Bibliotecas HTTP guardam a requisição e a resposta na exceção (`exc.request.url`,
+    `exc.response.status_code`): é isso que permite à triagem do daemon reconhecer um
+    timeout ou um HTTP 429 de um serviço de terceiros.
+    """
+    request = _safe_attr(exc, "request")
+    url = _safe_attr(request, "url") if request is not None else None
+    response = _safe_attr(exc, "response")
+    status = _safe_attr(response, "status_code") if response is not None else None
+    module = type(exc).__module__
+    if not isinstance(status, int) and module.startswith("aiohttp"):
+        status = _safe_attr(exc, "status")  # aiohttp.ClientResponseError
+    return ExceptionInfo(
+        type=type(exc).__name__,
+        module=module,
+        message=strip_url_secrets(str(exc))[:MAX_CAUSE_MESSAGE],
+        url=clean_url(url) if url is not None else None,
+        status_code=status if isinstance(status, int) else None,
+    )
+
+
+def exception_causes(exc: BaseException) -> list[ExceptionInfo]:
+    """Cadeia de causas (`raise ... from ...` e erros durante o tratamento de outro)."""
+    causes: list[ExceptionInfo] = []
+    seen = {id(exc)}
+    current: BaseException | None = exc
+    while current is not None and len(causes) < MAX_CAUSES:
+        nxt = current.__cause__ or (None if current.__suppress_context__ else current.__context__)
+        if nxt is None or id(nxt) in seen:
+            break
+        seen.add(id(nxt))
+        causes.append(exception_info(nxt))
+        current = nxt
+    return causes
 
 
 class ReproMendMiddleware:
@@ -117,17 +167,22 @@ class ReproMendMiddleware:
         )
 
         exc_type = type(exc).__name__
+        info = exception_info(exc)
         return ErrorEvent(
             event_id=uuid.uuid4().hex,
             fingerprint=build_fingerprint(exc_type, culprit.filename, culprit.function),
             environment=self.environment,
             commit_sha=self.commit_sha,
             exception_type=exc_type,
-            exception_message=str(exc),
+            exception_message=strip_url_secrets(str(exc)),
             culprit_file=culprit.filename,
             culprit_function=culprit.function,
             frames=frames,
             request=request_ctx,
+            exception_module=info.module,
+            exception_url=info.url,
+            exception_status_code=info.status_code,
+            causes=exception_causes(exc),
         )
 
     def _dispatch_async(self, event: ErrorEvent) -> None:

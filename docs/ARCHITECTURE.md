@@ -12,6 +12,8 @@ A arquitetura segue um padrão **orientado a eventos com máquina de estados exp
    - Acesso (`daemon/auth.py`): com `REPROMEND_TOKEN` definido, `POST /events` e a API do painel exigem `Authorization: Bearer <token>` (o SDK envia o mesmo token); sem token, o daemon só atende clientes da própria máquina, e `repromend serve` recusa escutar fora de `127.0.0.1`.
    - O endpoint `POST /events` valida o escopo, verifica cooldown no SQLite, persiste o evento em `.repromend/events/<event_id>.json` (habilitando `repromend replay`) e enfileira o job.
 
+   - **Triagem (`daemon/triage.py`)**, antes da escolha do agente: o SDK envia a cadeia de exceções (tipo, módulo, mensagem, URL chamada sem query e status HTTP). Regras determinísticas reconhecem falhas de terceiros (timeout, conexão, HTTP 429/401/403/5xx, banco inacessível, Supabase pausado) e os serviços declarados em `external_services`. Nesses casos o incidente termina como `external`, com diagnóstico e ação, sem LLM, sandbox nem PR; o cooldown é por serviço (`external:<serviço>:<categoria>`).
+
 2. **Resolução de Escopo e Memória (`daemon/scope/ast_mapper.py`)**
    - Localiza o agente responsável pelo `culprit_file`.
    - Carrega o código-fonte restrito aos arquivos do módulo, extrai apenas as **assinaturas públicas via `ast`** dos arquivos em `read_only_context` e lê a memória persistente em `<REPROMEND_STATE_DIR>/memory/<agente>.md` (padrão `.repromend/`, fora do repositório alvo, que pode estar montado `:ro`).
@@ -38,6 +40,8 @@ A arquitetura segue um padrão **orientado a eventos com máquina de estados exp
    - Com a suíte verde, o invariante aprendido é gravado em `<REPROMEND_STATE_DIR>/memory/<agente>.md`.
    - `GitHubPRCreator` cria a branch `repromend/<agente>/<fingerprint>-<event>`, commita o teste de regressão + patches e abre o Pull Request no GitHub (ou gera um rascunho local em `.repromend/pr_drafts/` se estiver em modo *dry-run* ou sem `GITHUB_TOKEN`).
    - O `HealingOutcome` final (incluindo URL do PR) é salvo em `.repromend/outcomes/<event_id>.json` e consultável via `GET /incidents`.
+
+   - **Alertas (`daemon/alerts.py`):** com `REPROMEND_ALERT_WEBHOOK_URL`, cada desfecho (`external`, `fixed`, `not_fixed`, `error`) vira um `POST` JSON com texto pronto, ação e link do painel; o resultado do envio entra na linha do tempo e uma falha no envio nunca interrompe o ciclo.
 
 7. **Painel (`daemon/ui/index.html` + `GET /api/...`)**
    - Cada passo do ciclo (evento recebido, contexto montado, pedidos ao modelo, execuções da sandbox, RED, GREEN, PR ou erro) é gravado em `.repromend/progress/<event_id>.jsonl`.

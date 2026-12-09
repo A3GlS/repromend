@@ -55,6 +55,16 @@ Invoke-RestMethod http://127.0.0.1:8010/products/LINHA-ROSA/coverage   # 500
 
 **5. Acompanhe em http://127.0.0.1:8787/ui.** O incidente aparece, o agente monta o contexto do módulo e pede ao modelo um teste que reproduza o erro (RED), depois a correção, que só passa se lint, reprodução, unit e contrato ficarem verdes (GREEN). No fim, o rascunho do PR fica em `.repromend\pr_drafts\` e o invariante aprendido em `.repromend\memory\inventory-guardian.md`.
 
+**6. Dispare uma falha de terceiros:**
+
+```powershell
+Invoke-RestMethod -Method Post http://127.0.0.1:8010/customers/sync   # 500
+```
+
+O módulo de clientes chama a "API do painel do recebedor" num endereço fictício, então a chamada sempre falha. O incidente aparece como **externo**: o agente não é acionado e o painel mostra o diagnóstico e a ação declarada em `external_services` no `agent-scope.yaml`. Repetir a chamada não gera outro incidente enquanto durar o cooldown.
+
+Para receber os avisos, defina `REPROMEND_ALERT_WEBHOOK_URL` (e, se quiser, `REPROMEND_ALERT_TOKEN`) antes de `repromend serve` e confira com `repromend alert-test`.
+
 ### No modo manual
 
 Cada pedido ao modelo vira um arquivo `NN-<Schema>.prompt.md` em `.repromend\llm\<id do evento>\`, e o daemon espera o `NN-<Schema>.response.json` ao lado. Você pode responder à mão, colar a pergunta num chat, ou usar as respostas prontas desta pasta, que resolvem o bug:

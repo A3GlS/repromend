@@ -36,3 +36,11 @@ agents:
       cooldown_minutes: 20
       require_repro_test: true
       auto_merge: false
+
+# Serviços de terceiros: falha neles vira alerta com a ação a tomar, sem LLM nem PR.
+# Banco inacessível já é reconhecido pelas regras prontas (com orientação para o Supabase
+# pausado); declare as APIs de parceiros para dizer o que fazer no seu caso.
+external_services:
+  - name: "API de pagamentos do parceiro"
+    hosts: ["api.parceiro.example"]
+    action: "Conferir a página de status do parceiro e, se o acesso foi bloqueado, abrir chamado no suporte."

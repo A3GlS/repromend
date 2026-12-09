@@ -26,3 +26,13 @@ agents:
       max_iterations: 3
       max_files_modified: 2
       cooldown_minutes: 5
+
+# Serviços de terceiros: falha neles vira alerta com a ação a tomar, sem LLM nem PR.
+# Timeout, HTTP 429/5xx, conexão recusada e banco inacessível já são reconhecidos pelas
+# regras prontas; declarar o serviço dá nome a ele e diz o que fazer no seu caso.
+external_services:
+  - name: "API do painel do recebedor"
+    hosts: ["*.recebedor.invalid"]
+    action: >-
+      Verificar com o suporte do recebedor se o acesso foi bloqueado por excesso de
+      requisições e pedir a liberação.
