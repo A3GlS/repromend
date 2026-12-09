@@ -1,0 +1,5 @@
+{
+  "test_filename": "test_repro_coverage_without_sales.py",
+  "test_code": "from app.inventory.service import Product, coverage_days\n\n\ndef test_coverage_of_product_without_sales_history() -> None:\n    # Produto recém-cadastrado (POST /products) ainda não tem vendas registradas.\n    product = Product(sku=\"LINHA-ROSA\", name=\"Linha rosa 4 fios\", stock=80)\n\n    days = coverage_days(product)\n\n    assert isinstance(days, float)\n",
+  "rationale": "average_daily_sales divide pela quantidade de dias com venda; um produto recém-cadastrado tem daily_sales vazio, então len(window) é 0 e a divisão levanta ZeroDivisionError ao calcular coverage_days."
+}

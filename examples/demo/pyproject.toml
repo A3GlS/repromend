@@ -1,0 +1,9 @@
+[tool.pytest.ini_options]
+pythonpath = ["."]
+
+[tool.ruff]
+line-length = 100
+
+[tool.ruff.lint]
+# Regras explícitas: no Windows, o volume da sandbox marca os arquivos como executáveis.
+select = ["E", "F", "I", "B"]

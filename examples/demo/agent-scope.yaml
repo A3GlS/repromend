@@ -1,0 +1,28 @@
+# Escopo da demo: um agente cuida do módulo de estoque; pedidos é vizinho (contrato).
+version: 1
+
+sandbox:
+  # docker build -f Dockerfile.sandbox -t repromend-demo-sandbox:dev .
+  base_image: "repromend-demo-sandbox:dev"
+  network_access: false
+  mem_limit: "512m"
+  cpu_cores: 1.0
+  timeout_seconds: 120
+  # Sem banco: a demo guarda o catálogo em memória.
+
+agents:
+  - name: "inventory-guardian"
+    owner_paths:
+      - "app/inventory/**"
+    read_only_context:
+      - "app/money.py"
+      - "app/orders/service.py"
+    test_commands:
+      repro_dir: "tests/regressions"
+      unit: "python -m pytest tests/unit -q -p no:cacheprovider"
+      contract: "python -m pytest tests/contract -q -p no:cacheprovider"
+    lint_command: "ruff check --no-cache app/inventory"
+    guardrails:
+      max_iterations: 3
+      max_files_modified: 2
+      cooldown_minutes: 5

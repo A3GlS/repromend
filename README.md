@@ -46,6 +46,7 @@ repromend/
 │       ├── 04_SANDBOX_AND_QUEUE_SCALE.md  # Etapa 4 (v0.6): Redis/ARQ, Postgres TEMPLATE e Firecracker/E2B
 │       ├── 05_SEMANTIC_MEMORY_MULTIAGENT.md # Etapa 5 (v0.7): Memória Vetorial e Coordenação Multi-Agente
 │       └── 06_GOVERNANCE_SECURITY_METRICS.md # Etapa 6 (v1.0): Orçamento, Dashboard e Hardening Enterprise
+├── examples/demo/                         # Demo: API de estoque com bug proposital
 ├── examples/erp/                          # Exemplos prontos para plugar no ERP
 ├── scripts/smoke_test_runner.py           # Smoke test direto do Docker SandboxRunner
 ├── src/repromend/                         # Código-fonte (schemas, sdk e daemon)
@@ -53,6 +54,10 @@ repromend/
 ```
 
 ---
+
+## Experimente em 5 minutos
+
+A pasta [`examples/demo`](examples/demo) traz uma API de estoque com um bug proposital (divisão por zero ao consultar a cobertura de um produto sem vendas), um agente para o módulo de estoque e testes de contrato com o módulo vizinho. O [passo a passo](examples/demo/README.md) sobe o daemon e a API, dispara o erro e mostra o ciclo RED/GREEN no painel até o rascunho do PR. Dá para rodar sem nenhum modelo: no modo manual, a demo traz as respostas prontas.
 
 ## Começando (PowerShell)
 
