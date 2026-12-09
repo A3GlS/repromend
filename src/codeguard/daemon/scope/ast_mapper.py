@@ -18,11 +18,23 @@ class ScopeContextBundle:
     module_memory: str
 
 
+def normalize_repo_path(raw_path: str) -> str:
+    """Normaliza um caminho relativo ao repositório para comparar com `owner_paths`.
+
+    Remove apenas o prefixo literal `./` (nunca caracteres soltos: `.github/` continua
+    `.github/` e `../x` continua `../x`, para o guardrail de path traversal enxergar).
+    """
+    normalized = raw_path.replace("\\", "/")
+    while normalized.startswith("./"):
+        normalized = normalized[2:]
+    return normalized
+
+
 def match_agent_for_file(
     culprit_file: str,
     config: ScopeFileConfig,
 ) -> AgentScopeConfig | None:
-    normalized = Path(culprit_file).as_posix().lstrip("./")
+    normalized = normalize_repo_path(culprit_file)
     for agent in config.agents:
         if any(fnmatch(normalized, pattern) for pattern in agent.owner_paths):
             return agent
@@ -59,12 +71,19 @@ def extract_public_signatures(file_path: Path) -> str:
     return "\n".join(lines)
 
 
+def memory_file_for(state_dir: Path, agent_name: str) -> Path:
+    return state_dir / "memory" / f"{agent_name}.md"
+
+
 def build_scope_context(
     repo_root: Path,
     agent: AgentScopeConfig,
     culprit_file: str,
+    state_dir: Path,
     max_scope_files: int = 8,
 ) -> ScopeContextBundle:
+    """Monta o contexto do agente. A memória vem de `state_dir/memory/<agente>.md`, fora do
+    repositório alvo (que pode estar montado somente leitura)."""
     culprit_path = (repo_root / culprit_file).resolve()
     culprit_code = (
         culprit_path.read_text(encoding="utf-8", errors="replace")
@@ -85,7 +104,7 @@ def build_scope_context(
         if target.is_file():
             read_only_signatures[rel_path] = extract_public_signatures(target)
 
-    memory_file = repo_root / ".codeguard" / "memory" / f"{agent.name}.md"
+    memory_file = memory_file_for(state_dir, agent.name)
     module_memory = (
         memory_file.read_text(encoding="utf-8", errors="replace")
         if memory_file.is_file()

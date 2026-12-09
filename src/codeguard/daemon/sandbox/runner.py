@@ -6,6 +6,8 @@ import subprocess
 import tempfile
 import time
 import uuid
+from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import TimeoutError as FutureTimeoutError
 from pathlib import Path
 
 import docker
@@ -15,6 +17,9 @@ from docker.models.networks import Network
 
 from codeguard.schemas.config import AgentScopeConfig, PostgresServiceConfig, SandboxConfig
 from codeguard.schemas.events import CommandExecution, SandboxResult
+
+# Mesmo código de saída do `timeout` do coreutils, para quem já lê esse padrão.
+TIMEOUT_EXIT_CODE = 124
 
 
 class SandboxRunner:
@@ -58,9 +63,10 @@ class SandboxRunner:
                 pg_host = f"cg-pg-{run_id}"
                 pg_container = self._start_postgres(pg_host, network.name, pg)
                 self._wait_postgres_ready(pg_container, pg.user, pg.db)
-                env_vars["DATABASE_URL"] = (
-                    f"postgresql+psycopg://{pg.user}:{pg.password}@{pg_host}:5432/{pg.db}"
-                )
+                env_vars.update(postgres_env_vars(pg, pg_host))
+
+            # Variáveis declaradas em `sandbox.env` vencem as geradas acima.
+            env_vars.update(sandbox_cfg.env)
 
             app_container = self.client.containers.run(
                 image=sandbox_cfg.base_image,
@@ -79,7 +85,7 @@ class SandboxRunner:
 
             # 1. Setup (migrations + seed de mocks)
             for cmd in sandbox_cfg.setup_commands:
-                result = self._exec(app_container, cmd)
+                result = self._exec(app_container, cmd, sandbox_cfg.timeout_seconds)
                 executions.append(result)
                 if result.exit_code != 0:
                     return SandboxResult(
@@ -91,7 +97,9 @@ class SandboxRunner:
 
             # 2. Lint estático do escopo
             if agent_cfg.lint_command:
-                result = self._exec(app_container, agent_cfg.lint_command)
+                result = self._exec(
+                    app_container, agent_cfg.lint_command, sandbox_cfg.timeout_seconds
+                )
                 executions.append(result)
                 if result.exit_code != 0:
                     return SandboxResult(
@@ -110,7 +118,7 @@ class SandboxRunner:
                 test_stages.append(("contract", agent_cfg.test_commands.contract))
 
             for stage, cmd in test_stages:
-                result = self._exec(app_container, cmd)
+                result = self._exec(app_container, cmd, sandbox_cfg.timeout_seconds)
                 executions.append(result)
                 if result.exit_code != 0:
                     return SandboxResult(
@@ -182,12 +190,37 @@ class SandboxRunner:
             time.sleep(0.3)
         raise TimeoutError("Postgres efêmero não ficou pronto dentro do limite de tempo.")
 
-    def _exec(self, container: Container, command: str) -> CommandExecution:
+    def _exec(
+        self,
+        container: Container,
+        command: str,
+        timeout_seconds: int,
+    ) -> CommandExecution:
+        """Executa um comando no container, limitado a `timeout_seconds`.
+
+        O Docker não tem limite de tempo para `exec_run`. Estourado o limite, o container é
+        derrubado (a sandbox é descartável), o que encerra o exec pendente, e a etapa falha
+        com o código 124.
+        """
         started = time.monotonic()
-        exit_code, output = container.exec_run(
-            cmd=["sh", "-lc", command],
-            demux=True,
-        )
+        pool = ThreadPoolExecutor(max_workers=1)
+        future = pool.submit(container.exec_run, cmd=["sh", "-lc", command], demux=True)
+        try:
+            exit_code, output = future.result(timeout=timeout_seconds)
+        except FutureTimeoutError:
+            try:
+                container.kill()
+            except (NotFound, APIError):
+                pass
+            pool.shutdown(wait=False, cancel_futures=True)
+            return CommandExecution(
+                command=command,
+                exit_code=TIMEOUT_EXIT_CODE,
+                stdout="",
+                stderr=f"Tempo limite de {timeout_seconds}s excedido; sandbox encerrada.",
+                duration_seconds=round(time.monotonic() - started, 3),
+            )
+        pool.shutdown(wait=False)
         duration = round(time.monotonic() - started, 3)
         raw_out, raw_err = output or (b"", b"")
         return CommandExecution(
@@ -217,3 +250,21 @@ class SandboxRunner:
             except (NotFound, APIError):
                 pass
         shutil.rmtree(workspace, ignore_errors=True)
+
+
+def postgres_env_vars(pg: PostgresServiceConfig, host: str) -> dict[str, str]:
+    """Variáveis do Postgres efêmero para o container da aplicação.
+
+    `DATABASE_URL` usa o driver psycopg do SQLAlchemy; `CODEGUARD_PG_URL` é a URL libpq pura
+    (`postgresql://`), para fixtures que conectam direto com psycopg ou criam bancos.
+    """
+    credentials = f"{pg.user}:{pg.password}@{host}:5432/{pg.db}"
+    return {
+        "DATABASE_URL": f"postgresql+psycopg://{credentials}",
+        "CODEGUARD_PG_URL": f"postgresql://{credentials}",
+        "CODEGUARD_PG_HOST": host,
+        "CODEGUARD_PG_PORT": "5432",
+        "CODEGUARD_PG_USER": pg.user,
+        "CODEGUARD_PG_PASSWORD": pg.password,
+        "CODEGUARD_PG_DB": pg.db,
+    }

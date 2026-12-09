@@ -3,14 +3,18 @@
 
 import json
 from fnmatch import fnmatch
-from pathlib import Path
+from pathlib import Path, PurePosixPath, PureWindowsPath
 from typing import Literal, TypeVar
 
 import litellm
 from pydantic import BaseModel, Field
 
 from codeguard.daemon.sandbox.runner import SandboxRunner
-from codeguard.daemon.scope.ast_mapper import ScopeContextBundle
+from codeguard.daemon.scope.ast_mapper import (
+    ScopeContextBundle,
+    memory_file_for,
+    normalize_repo_path,
+)
 from codeguard.schemas.config import AgentScopeConfig, SandboxConfig
 from codeguard.schemas.events import ErrorEvent, SandboxResult
 
@@ -48,10 +52,10 @@ class HealingOutcome(BaseModel):
 
 
 class HealingOrchestrator:
-    def __init__(self, model: str, runner: SandboxRunner, repo_path: Path) -> None:
+    def __init__(self, model: str, runner: SandboxRunner, state_dir: Path) -> None:
         self.model = model
         self.runner = runner
-        self.repo_path = repo_path
+        self.state_dir = state_dir
 
     def heal(
         self,
@@ -207,9 +211,11 @@ class HealingOrchestrator:
             )
 
         for rel_path in proposed_files:
-            clean = Path(rel_path).as_posix().lstrip("./")
-            if ".." in Path(clean).parts:
+            clean = normalize_repo_path(rel_path)
+            if ".." in PurePosixPath(clean).parts:
                 return f"Caminho inválido (path traversal): {rel_path}"
+            if clean.startswith("/") or PureWindowsPath(rel_path).drive:
+                return f"Caminho inválido (absoluto): {rel_path}"
             if not any(fnmatch(clean, pattern) for pattern in agent.owner_paths):
                 return f"Arquivo fora do owner_paths permitido: {rel_path}"
         return None
@@ -232,9 +238,8 @@ class HealingOrchestrator:
         event: ErrorEvent,
         proposal: PatchProposal,
     ) -> None:
-        memory_dir = self.repo_path / ".codeguard" / "memory"
-        memory_dir.mkdir(parents=True, exist_ok=True)
-        memory_file = memory_dir / f"{agent_name}.md"
+        memory_file = memory_file_for(self.state_dir, agent_name)
+        memory_file.parent.mkdir(parents=True, exist_ok=True)
         entry = (
             f"\n- [{event.exception_type} em `{event.culprit_file}:{event.culprit_function}`] "
             f"{proposal.learned_invariant} (causa: {proposal.root_cause})\n"

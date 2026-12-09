@@ -13,7 +13,7 @@ from codeguard.daemon.sandbox.runner import SandboxRunner
 from codeguard.daemon.scope.ast_mapper import build_scope_context, match_agent_for_file
 from codeguard.daemon.storage import EventStore
 from codeguard.daemon.vcs.github_pr import GitHubPRCreator
-from codeguard.schemas.config import load_scope_config
+from codeguard.schemas.config import DEFAULT_LLM_MODEL, load_scope_config
 
 app = typer.Typer(help="CodeGuard Agent CLI — guardião autônomo de debug por módulo.")
 
@@ -142,7 +142,7 @@ def replay(
     """Reexecuta localmente um ErrorEvent salvo para depurar prompts e correções."""
     resolved_repo = (repo_path or Path(os.getenv("CODEGUARD_REPO_PATH", "."))).resolve()
     resolved_state = state_dir or Path(os.getenv("CODEGUARD_STATE_DIR", ".codeguard"))
-    resolved_model = model or os.getenv("LLM_MODEL", "anthropic/claude-3-7-sonnet-20250219")
+    resolved_model = model or os.getenv("LLM_MODEL", DEFAULT_LLM_MODEL)
     cfg_path = scope_file or (resolved_repo / "agent-scope.yaml")
     config = load_scope_config(cfg_path)
 
@@ -158,10 +158,10 @@ def replay(
         f"Replay do incidente {event.event_id} no agente '{agent.name}' "
         f"(modelo={resolved_model})..."
     )
-    context = build_scope_context(resolved_repo, agent, event.culprit_file)
+    context = build_scope_context(resolved_repo, agent, event.culprit_file, resolved_state)
     runner = SandboxRunner(resolved_repo)
     orchestrator = HealingOrchestrator(
-        model=resolved_model, runner=runner, repo_path=resolved_repo
+        model=resolved_model, runner=runner, state_dir=resolved_state
     )
 
     outcome = orchestrator.heal(event=event, sandbox_cfg=config.sandbox, context=context)

@@ -13,13 +13,15 @@ A arquitetura segue um padrão **orientado a eventos com máquina de estados exp
 
 2. **Resolução de Escopo e Memória (`daemon/scope/ast_mapper.py`)**
    - Localiza o agente responsável pelo `culprit_file`.
-   - Carrega o código-fonte restrito aos arquivos do módulo, extrai apenas as **assinaturas públicas via `ast`** dos arquivos em `read_only_context` e lê a memória persistente em `.codeguard/memory/<agente>.md`.
+   - Carrega o código-fonte restrito aos arquivos do módulo, extrai apenas as **assinaturas públicas via `ast`** dos arquivos em `read_only_context` e lê a memória persistente em `<CODEGUARD_STATE_DIR>/memory/<agente>.md` (padrão `.codeguard/`, fora do repositório alvo, que pode estar montado `:ro`).
 
 3. **Provisionamento da Sandbox Efêmera (`daemon/sandbox/runner.py`)**
    - Clona o repositório local (montado em `:ro`) para um workspace temporário no `commit_sha` exato do incidente.
    - Cria uma rede Docker efêmera com `internal=True` (permite comunicação `app <-> postgres`, mas bloqueia 100% de saída para a internet).
    - Sobe um container `postgres:16-alpine` com dados em memória RAM (`tmpfs`) e aguarda `pg_isready`.
    - Sobe o container da aplicação com `cap_drop=["ALL"]`, limites de CPU, memória e `pids_limit=128`.
+   - Passa ao container `DATABASE_URL` (driver psycopg), `CODEGUARD_PG_URL` (libpq pura) e `CODEGUARD_PG_HOST/PORT/USER/PASSWORD/DB`, mais o que estiver em `sandbox.env` (que vence as geradas).
+   - Cada comando (setup, lint e cada etapa de teste) tem o limite de `sandbox.timeout_seconds`; estourado, o container é derrubado e a etapa falha com código `124`.
 
 4. **Fase RED — Reprodução Obrigatória (`daemon/orchestrator/loop.py`)**
    - O LLM propõe um teste `pytest` estruturado (`ReproTestProposal`).
@@ -32,7 +34,7 @@ A arquitetura segue um padrão **orientado a eventos com máquina de estados exp
    - A sandbox executa `lint_command`, teste de reprodução, `unit` e `contract`.
 
 6. **Memória e Entrega Auditável (`daemon/vcs/github_pr.py` + `daemon/storage.py`)**
-   - Com a suíte verde, o invariante aprendido é gravado em `.codeguard/memory/<agente>.md`.
+   - Com a suíte verde, o invariante aprendido é gravado em `<CODEGUARD_STATE_DIR>/memory/<agente>.md`.
    - `GitHubPRCreator` cria a branch `codeguard/<agente>/<fingerprint>-<event>`, commita o teste de regressão + patches e abre o Pull Request no GitHub (ou gera um rascunho local em `.codeguard/pr_drafts/` se estiver em modo *dry-run* ou sem `GITHUB_TOKEN`).
    - O `HealingOutcome` final (incluindo URL do PR) é salvo em `.codeguard/outcomes/<event_id>.json` e consultável via `GET /incidents`.
 

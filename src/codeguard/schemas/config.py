@@ -7,6 +7,8 @@ from typing import Literal
 import yaml
 from pydantic import BaseModel, Field
 
+DEFAULT_LLM_MODEL = "anthropic/claude-sonnet-5-5"
+
 
 class PostgresServiceConfig(BaseModel):
     image: str = "postgres:16-alpine"
@@ -22,9 +24,20 @@ class SandboxConfig(BaseModel):
     network_access: bool = False
     mem_limit: str = "1g"
     cpu_cores: float = 1.0
-    timeout_seconds: int = 120
+    timeout_seconds: int = Field(
+        default=120,
+        ge=1,
+        description="Limite de tempo de cada comando (setup, lint e cada etapa de teste).",
+    )
     postgres: PostgresServiceConfig | None = None
     setup_commands: list[str] = Field(default_factory=list)
+    env: dict[str, str] = Field(
+        default_factory=dict,
+        description=(
+            "Variáveis extras para o container da aplicação. Vencem as geradas pelo runner "
+            "(DATABASE_URL e CODEGUARD_PG_*)."
+        ),
+    )
 
 
 class TestCommandsConfig(BaseModel):

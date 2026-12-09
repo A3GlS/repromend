@@ -14,7 +14,7 @@ from codeguard.daemon.sandbox.runner import SandboxRunner
 from codeguard.daemon.scope.ast_mapper import build_scope_context, match_agent_for_file
 from codeguard.daemon.storage import EventStore
 from codeguard.daemon.vcs.github_pr import GitHubPRCreator
-from codeguard.schemas.config import load_scope_config
+from codeguard.schemas.config import DEFAULT_LLM_MODEL, load_scope_config
 from codeguard.schemas.events import ErrorEvent
 
 logger = logging.getLogger("codeguard.daemon")
@@ -22,7 +22,7 @@ logger = logging.getLogger("codeguard.daemon")
 REPO_PATH = Path(os.getenv("CODEGUARD_REPO_PATH", "/workspace/repo")).resolve()
 SCOPE_FILE = Path(os.getenv("CODEGUARD_SCOPE_FILE", str(REPO_PATH / "agent-scope.yaml")))
 STATE_DIR = Path(os.getenv("CODEGUARD_STATE_DIR", ".codeguard"))
-LLM_MODEL = os.getenv("LLM_MODEL", "anthropic/claude-3-7-sonnet-20250219")
+LLM_MODEL = os.getenv("LLM_MODEL", DEFAULT_LLM_MODEL)
 
 app = FastAPI(title="CodeGuard Daemon", version="0.2.0")
 cooldown_store = CooldownStore(STATE_DIR / "state.db")
@@ -35,9 +35,9 @@ def _run_healing_job(event: ErrorEvent) -> None:
     if agent is None:
         return
 
-    context = build_scope_context(REPO_PATH, agent, event.culprit_file)
+    context = build_scope_context(REPO_PATH, agent, event.culprit_file, STATE_DIR)
     runner = SandboxRunner(REPO_PATH)
-    orchestrator = HealingOrchestrator(model=LLM_MODEL, runner=runner, repo_path=REPO_PATH)
+    orchestrator = HealingOrchestrator(model=LLM_MODEL, runner=runner, state_dir=STATE_DIR)
 
     outcome = orchestrator.heal(event=event, sandbox_cfg=config.sandbox, context=context)
 

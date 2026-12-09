@@ -27,7 +27,8 @@ def test_build_scope_context_reads_memory_and_scope(tmp_path: Path) -> None:
     mod_dir.mkdir(parents=True)
     (mod_dir / "service.py").write_text("def baixar():\n    return 1\n", encoding="utf-8")
 
-    mem_dir = tmp_path / ".codeguard" / "memory"
+    state_dir = tmp_path / "state"
+    mem_dir = state_dir / "memory"
     mem_dir.mkdir(parents=True)
     (mem_dir / "estoque-guardian.md").write_text("- Nunca permitir saldo < 0\n", encoding="utf-8")
 
@@ -37,6 +38,9 @@ def test_build_scope_context_reads_memory_and_scope(tmp_path: Path) -> None:
         test_commands=TestCommandsConfig(unit="pytest tests/estoque"),
     )
 
-    bundle = build_scope_context(tmp_path, agent, "app/modules/estoque/service.py")
+    bundle = build_scope_context(
+        tmp_path, agent, "app/modules/estoque/service.py", state_dir
+    )
     assert "app/modules/estoque/service.py" in bundle.scope_files
     assert "Nunca permitir saldo < 0" in bundle.module_memory
+    assert not (tmp_path / ".codeguard").exists()
