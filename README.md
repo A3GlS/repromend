@@ -12,12 +12,9 @@ Em vez de expor o repositório inteiro para um agente genérico, você designa *
 
 ## Status — v0.2.0, pré-lançamento
 
-O ciclo completo já rodou num incidente real do ERP piloto (Python/FastAPI + PostgreSQL): o SDK capturou o erro, o agente do módulo reproduziu o bug num teste que falhava (RED), a correção passou em lint, reprodução, testes unitários e de contrato na sandbox (GREEN) e o rascunho do PR foi gerado.
+O ciclo completo já rodou num incidente real do ERP piloto (Python/FastAPI + PostgreSQL): o SDK capturou o erro, o agente do módulo reproduziu o bug num teste que falhava (RED), a correção passou em lint, reprodução, testes unitários e de contrato na sandbox (GREEN) e o rascunho do PR foi gerado. Na [demo](examples/demo/), o mesmo ciclo abriu um PR real no GitHub, com o teste de regressão e a correção.
 
-Ainda não validado de ponta a ponta:
-
-- o ciclo com um LLM de API ou local (no piloto, as respostas foram dadas no **modo manual**);
-- a abertura de um PR real no GitHub (no piloto, só o rascunho local).
+Ainda não validado de ponta a ponta: o ciclo com um LLM de API ou local (no piloto e na demo, as respostas foram dadas no **modo manual**).
 
 O que existe hoje:
 
