@@ -83,7 +83,9 @@ def _heal(event: ErrorEvent, progress: Any) -> None:
     pr_result = None
     if outcome.status == "fixed":
         pr_creator = GitHubPRCreator(drafts_dir=STATE_DIR / "pr_drafts")
-        pr_result = pr_creator.create_fix_pr(agent.name, event, outcome)
+        pr_result = pr_creator.create_fix_pr(
+            agent.name, event, outcome, agent=agent, sandbox=config.sandbox
+        )
         progress("pr", {"message": pr_result.message, "url": pr_result.pr_url})
 
     event_store.save_outcome(

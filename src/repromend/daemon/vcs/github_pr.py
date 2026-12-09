@@ -9,6 +9,7 @@ from pathlib import Path
 from pydantic import BaseModel
 
 from repromend.daemon.orchestrator.loop import HealingOutcome
+from repromend.schemas.config import AgentScopeConfig, SandboxConfig
 from repromend.schemas.events import ErrorEvent
 
 
@@ -31,7 +32,36 @@ def build_pr_title(agent_name: str, event: ErrorEvent) -> str:
     return f"fix({agent_name}): resolve {event.exception_type} in {event.culprit_function}"
 
 
-def build_pr_description(agent_name: str, event: ErrorEvent, outcome: HealingOutcome) -> str:
+def build_validation_note(
+    agent: AgentScopeConfig | None = None, sandbox: SandboxConfig | None = None
+) -> str:
+    """Rodapé do PR: diz só o que a sandbox de fato usou (rede, banco e etapas rodadas)."""
+    if sandbox is None:
+        environment = "sandbox Docker isolada"
+    else:
+        details = ["com acesso à rede" if sandbox.network_access else "sem acesso à rede"]
+        details.append("PostgreSQL efêmero" if sandbox.postgres else "sem banco de dados")
+        environment = f"sandbox Docker isolada ({', '.join(details)})"
+    if agent is None:
+        return f"Validado em {environment}."
+    stages = []
+    if agent.lint_command:
+        stages.append("lint")
+    stages.append("teste de reprodução")
+    stages.append("testes unitários")
+    if agent.test_commands.contract:
+        stages.append("testes de contrato")
+    listed = ", ".join(stages[:-1]) + f" e {stages[-1]}"
+    return f"Validado em {environment}: {listed}."
+
+
+def build_pr_description(
+    agent_name: str,
+    event: ErrorEvent,
+    outcome: HealingOutcome,
+    agent: AgentScopeConfig | None = None,
+    sandbox: SandboxConfig | None = None,
+) -> str:
     """Gera o corpo Markdown estruturado para o Pull Request do incidente."""
     modified_list = "\n".join(f"- `{path}`" for path in sorted(outcome.patches))
     return (
@@ -45,8 +75,8 @@ def build_pr_description(agent_name: str, event: ErrorEvent, outcome: HealingOut
         f"> {outcome.learned_invariant or 'N/A'}\n\n"
         f"### Arquivos Incluídos (Teste de Regressão + Patch)\n{modified_list}\n\n"
         "---\n"
-        "*Validado em sandbox Docker isolada (rede interna + Postgres efêmero). "
-        "Revisão humana obrigatória (`auto_merge: false`).*\n"
+        f"*{build_validation_note(agent, sandbox)} Revisão humana obrigatória: o ReproMend "
+        "nunca faz merge.*\n"
     )
 
 
@@ -76,10 +106,12 @@ class GitHubPRCreator:
         agent_name: str,
         event: ErrorEvent,
         outcome: HealingOutcome,
+        agent: AgentScopeConfig | None = None,
+        sandbox: SandboxConfig | None = None,
     ) -> PRResult:
         branch_name = build_branch_name(agent_name, event)
         title = build_pr_title(agent_name, event)
-        body = build_pr_description(agent_name, event, outcome)
+        body = build_pr_description(agent_name, event, outcome, agent, sandbox)
 
         if outcome.status != "fixed" or not outcome.patches:
             return PRResult(

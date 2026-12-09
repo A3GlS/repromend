@@ -81,3 +81,31 @@ def test_github_pr_creator_saves_local_draft_in_dry_run(tmp_path: Path) -> None:
     draft_content = Path(result.draft_path).read_text(encoding="utf-8")
     assert "fix(estoque-guardian): resolve ValueError in baixar_saldo" in draft_content
     assert "app/modules/estoque/service.py" in draft_content
+
+
+def test_validation_note_reflects_the_sandbox() -> None:
+    from repromend.daemon.vcs.github_pr import build_validation_note
+    from repromend.schemas.config import (
+        AgentScopeConfig,
+        PostgresServiceConfig,
+        SandboxConfig,
+        TestCommandsConfig,
+    )
+
+    agent = AgentScopeConfig(
+        name="inventory-guardian",
+        owner_paths=["app/inventory/**"],
+        lint_command="ruff check .",
+        test_commands=TestCommandsConfig(unit="pytest tests/unit", contract="pytest tests/c"),
+    )
+    no_db = build_validation_note(agent, SandboxConfig())
+    assert "sem acesso à rede, sem banco de dados" in no_db
+    assert "Postgres" not in no_db
+    assert no_db.endswith("lint, teste de reprodução, testes unitários e testes de contrato.")
+
+    minimal = AgentScopeConfig(
+        name="x", owner_paths=["app/**"], test_commands=TestCommandsConfig(unit="pytest")
+    )
+    with_db = build_validation_note(minimal, SandboxConfig(postgres=PostgresServiceConfig()))
+    assert "PostgreSQL efêmero" in with_db
+    assert with_db.endswith("teste de reprodução e testes unitários.")

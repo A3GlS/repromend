@@ -190,7 +190,9 @@ def replay(
         pr_creator = GitHubPRCreator(
             dry_run=not open_pr, drafts_dir=resolved_state / "pr_drafts"
         )
-        pr_result = pr_creator.create_fix_pr(agent.name, event, outcome)
+        pr_result = pr_creator.create_fix_pr(
+            agent.name, event, outcome, agent=agent, sandbox=config.sandbox
+        )
         store.append_progress(
             event.event_id, "pr", {"message": pr_result.message, "url": pr_result.pr_url}
         )
