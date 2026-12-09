@@ -173,7 +173,7 @@ Mais detalhes e como reportar falhas em [SECURITY.md](SECURITY.md).
 
 - Só Python, com aplicações ASGI (FastAPI/Starlette) e testes em `pytest`.
 - O contexto enviado ao modelo é lido da cópia de trabalho do repositório, não do `commit_sha` do incidente; a sandbox, sim, roda no commit do incidente.
-- Os eventos são processados um a um, no mesmo processo do daemon (sem fila externa).
+- Os ciclos de correção rodam um de cada vez (`REPROMEND_MAX_CONCURRENT_JOBS`, padrão 1), na memória do próprio daemon: sem fila externa, quem está na fila se perde se o daemon reiniciar.
 
 ---
 

@@ -34,6 +34,9 @@ class EventStore:
         self.outcomes_dir.mkdir(parents=True, exist_ok=True)
         self.progress_dir.mkdir(parents=True, exist_ok=True)
 
+    def has_event(self, event_id: str) -> bool:
+        return is_safe_event_id(event_id) and (self.events_dir / f"{event_id}.json").is_file()
+
     def save_event(self, event: ErrorEvent) -> Path:
         if not is_safe_event_id(event.event_id):
             raise ValueError(f"event_id inválido: {event.event_id!r}")
@@ -195,4 +198,6 @@ def _status_of(progress: list[dict[str, Any]], outcome: dict[str, Any] | None) -
         return "error"
     if last == "llm_request":
         return "waiting_llm"
+    if last == "queued":
+        return "queued"
     return "running"

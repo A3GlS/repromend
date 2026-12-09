@@ -1,10 +1,11 @@
 # SPDX-License-Identifier: MIT
 # Copyright (c) 2026 Vitor Alberto Boarreto
 
+import re
 from datetime import UTC, datetime
 from typing import Any
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 
 
 class StackFrame(BaseModel):
@@ -37,6 +38,16 @@ class ExceptionInfo(BaseModel):
     status_code: int | None = None
 
 
+# Limites do que o daemon guarda e manda ao modelo: um evento enorme (de um SDK com
+# defeito ou de quem tem o token) não pode encher o disco nem o prompt.
+MAX_MESSAGE_CHARS = 8_000
+MAX_FRAMES = 200
+MAX_CAUSES = 10
+
+# Commit ou ref do git: vai para `git checkout`, então nada de opção ("-...") nem "..".
+COMMIT_REF = re.compile(r"[A-Za-z0-9][A-Za-z0-9._/-]{0,199}")
+
+
 class ErrorEvent(BaseModel):
     event_id: str
     fingerprint: str
@@ -55,6 +66,29 @@ class ErrorEvent(BaseModel):
     exception_url: str | None = None
     exception_status_code: int | None = None
     causes: list[ExceptionInfo] = Field(default_factory=list)
+
+    @field_validator("commit_sha")
+    @classmethod
+    def _safe_commit(cls, value: str) -> str:
+        if not COMMIT_REF.fullmatch(value) or ".." in value:
+            raise ValueError("commit_sha deve ser um hash ou nome de ref do git")
+        return value
+
+    @field_validator("exception_message")
+    @classmethod
+    def _cap_message(cls, value: str) -> str:
+        return value[:MAX_MESSAGE_CHARS]
+
+    @field_validator("frames")
+    @classmethod
+    def _cap_frames(cls, value: list[StackFrame]) -> list[StackFrame]:
+        # Os últimos quadros são os que importam (onde a exceção nasceu).
+        return value[-MAX_FRAMES:]
+
+    @field_validator("causes")
+    @classmethod
+    def _cap_causes(cls, value: list[ExceptionInfo]) -> list[ExceptionInfo]:
+        return value[:MAX_CAUSES]
 
 
 class ExternalDiagnosis(BaseModel):

@@ -2,6 +2,8 @@
 # Copyright (c) 2026 Vitor Alberto Boarreto
 
 import json
+import re
+import shlex
 from collections.abc import Callable
 from fnmatch import fnmatch
 from pathlib import Path, PurePosixPath, PureWindowsPath
@@ -106,9 +108,11 @@ class HealingOrchestrator:
         # --- FASE RED: gerar e provar o teste de reprodução ---
         repro = self._generate_repro_test(event, context)
         repro_rel_path = (
-            Path(agent.test_commands.repro_dir) / Path(repro.test_filename).name
+            Path(agent.test_commands.repro_dir) / safe_test_filename(repro.test_filename)
         ).as_posix()
-        repro_cmd = f"pytest {repro_rel_path} -x -q"
+        # O nome vem do modelo e o comando roda em `sh -lc`: com "x.py || true" o teste
+        # passaria sempre e o GREEN seria falso. Nome saneado e caminho entre aspas.
+        repro_cmd = f"pytest {shlex.quote(repro_rel_path)} -x -q"
         self._report(
             "repro_proposed",
             path=repro_rel_path,
@@ -290,8 +294,7 @@ class HealingOrchestrator:
     def _reproduced_expected_bug(self, result: SandboxResult, exception_type: str) -> bool:
         if result.success or result.failed_stage != "repro":
             return False
-        combined = self._last_error_output(result)
-        return exception_type in combined
+        return raised_in_pytest_output(self._last_error_output(result), exception_type)
 
     def _last_error_output(self, result: SandboxResult) -> str:
         if not result.executions:
@@ -313,6 +316,28 @@ class HealingOrchestrator:
         )
         with memory_file.open("a", encoding="utf-8") as fh:
             fh.write(entry)
+
+
+def safe_test_filename(raw: str) -> str:
+    """Nome de arquivo de teste seguro: `test_<letras, números, _>.py`, sem pastas."""
+    stem = PurePosixPath(raw.replace("\\", "/")).name.removesuffix(".py")
+    stem = re.sub(r"[^A-Za-z0-9_]", "_", stem).strip("_")[:80] or "repro"
+    if not stem.startswith("test_"):
+        stem = f"test_{stem}"
+    return f"{stem}.py"
+
+
+def raised_in_pytest_output(output: str, exception_type: str) -> bool:
+    """O teste falhou levantando `exception_type`, não só citando o nome.
+
+    Procura a linha de erro do pytest ("E   ZeroDivisionError: ...", com ou sem módulo
+    na frente) ou o resumo ("FAILED ... - ZeroDivisionError"). Um teste que falha com
+    `assert False, "ZeroDivisionError"` não conta como reprodução.
+    """
+    name = re.escape(exception_type.rsplit(".", 1)[-1])
+    qualified = rf"(?:[A-Za-z_][\w]*\.)*{name}"
+    pattern = rf"^E\s+{qualified}(?::|$)|\s-\s{qualified}(?::|$)"
+    return re.search(pattern, output, re.MULTILINE) is not None
 
 
 def _output_of(stdout: str, stderr: str) -> str:

@@ -20,16 +20,30 @@ DEFAULT_SENSITIVE_KEYS = {
     "cnpj",
     "credit_card",
     "cvv",
+    "senha",
+    "credential",
+    "session",
+    "private_key",
+    "access_key",
 }
 
 
+def _normalize_key(key: object) -> str:
+    """Compara chaves sem diferenciar maiúsculas, hífen, ponto ou espaço.
+
+    Cabeçalhos usam hífen ("X-API-Key", "api-key") e a lista usa sublinhado ("api_key"):
+    sem isso, a chave de API passava sem redação.
+    """
+    return str(key).lower().replace("-", "_").replace(".", "_").replace(" ", "_")
+
+
 def redact_value(data: Any, extra_keys: set[str] | None = None) -> Any:
-    sensitive = DEFAULT_SENSITIVE_KEYS | {k.lower() for k in (extra_keys or set())}
+    sensitive = {_normalize_key(k) for k in DEFAULT_SENSITIVE_KEYS | set(extra_keys or set())}
 
     if isinstance(data, dict):
         cleaned: dict[str, Any] = {}
         for key, value in data.items():
-            key_lower = str(key).lower()
+            key_lower = _normalize_key(key)
             if any(s in key_lower for s in sensitive):
                 cleaned[key] = "[REDACTED]"
             else:

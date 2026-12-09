@@ -101,6 +101,7 @@ class SandboxRunner:
                 nano_cpus=int(sandbox_cfg.cpu_cores * 1_000_000_000),
                 pids_limit=128,
                 cap_drop=["ALL"],
+                security_opt=["no-new-privileges:true"],
                 user=user,
             )
 
@@ -164,13 +165,18 @@ class SandboxRunner:
             ["git", "clone", "--quiet", str(self.repo_path), str(workspace)],
             check=True,
         )
+        if commit_sha.startswith("-"):  # o evento já valida; aqui é defesa em profundidade
+            raise ValueError(f"commit_sha inválido: {commit_sha!r}")
         subprocess.run(
-            ["git", "-C", str(workspace), "checkout", "--quiet", commit_sha],
+            ["git", "-C", str(workspace), "checkout", "--quiet", "--detach", commit_sha],
             check=True,
         )
+        root = workspace.resolve()
         for rel_path, content in patches.items():
+            # resolve() segue links simbólicos do repositório; is_relative_to compara
+            # pastas (o startswith de string aceitava "/tmp/ws-evil" para "/tmp/ws").
             target = (workspace / rel_path).resolve()
-            if not str(target).startswith(str(workspace.resolve())):
+            if not target.is_relative_to(root) or target == root:
                 raise ValueError(f"Tentativa de escrita fora do workspace: {rel_path}")
             target.parent.mkdir(parents=True, exist_ok=True)
             target.write_text(content, encoding="utf-8")

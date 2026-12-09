@@ -3,11 +3,12 @@
 
 import logging
 import os
+import threading
 from pathlib import Path
 from typing import Any
 
-from fastapi import BackgroundTasks, Depends, FastAPI, HTTPException
-from fastapi.responses import HTMLResponse, RedirectResponse
+from fastapi import BackgroundTasks, Depends, FastAPI, HTTPException, Request, Response
+from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
 
 from repromend.daemon.alerts import build_alert, notify
 from repromend.daemon.auth import configured_token, require_access, token_problem
@@ -43,6 +44,23 @@ event_store = EventStore(STATE_DIR)
 UI_PAGE = Path(__file__).parent / "ui" / "index.html"
 # Um alerta por serviço externo a cada N minutos (quando o erro não cai em nenhum agente).
 EXTERNAL_COOLDOWN_MINUTES = 20
+# Tamanho máximo de um evento: o SDK manda bem menos (corpo da requisição limitado a 16 KB).
+MAX_EVENT_BYTES = 1_000_000
+# Ciclos de correção ao mesmo tempo (cada um sobe containers e chama o modelo); os demais
+# esperam na fila. Falhas externas não entram aqui: não usam sandbox nem modelo.
+MAX_CONCURRENT_JOBS = max(1, int(os.getenv("REPROMEND_MAX_CONCURRENT_JOBS", "1")))
+_job_slots = threading.BoundedSemaphore(MAX_CONCURRENT_JOBS)
+
+
+@app.middleware("http")
+async def limit_event_size(request: Request, call_next: Any) -> Response:
+    if request.method == "POST" and request.url.path == "/events":
+        length = request.headers.get("content-length")
+        if length is None or not length.isdigit():
+            return JSONResponse({"detail": "Content-Length obrigatório."}, status_code=411)
+        if int(length) > MAX_EVENT_BYTES:
+            return JSONResponse({"detail": "Evento grande demais."}, status_code=413)
+    return await call_next(request)
 
 
 def _run_healing_job(event: ErrorEvent) -> None:
@@ -50,7 +68,13 @@ def _run_healing_job(event: ErrorEvent) -> None:
         event_store.append_progress(event.event_id, step, data)
 
     try:
-        _heal(event, progress)
+        if not _job_slots.acquire(blocking=False):
+            progress("queued", {"running": MAX_CONCURRENT_JOBS})
+            _job_slots.acquire()
+        try:
+            _heal(event, progress)
+        finally:
+            _job_slots.release()
     except Exception as exc:
         # Sem isso a falha some no log do BackgroundTasks e o painel fica "em andamento".
         logger.exception("Incidente %s falhou", event.event_id)
@@ -78,7 +102,8 @@ def _heal(event: ErrorEvent, progress: Any) -> None:
     config = load_scope_config(SCOPE_FILE)
     agent = match_agent_for_file(event.culprit_file, config)
     if agent is None:
-        return
+        # O agent-scope.yaml mudou entre a chegada e o processamento.
+        raise RuntimeError(f"Nenhum agente cuida mais de {event.culprit_file}")
 
     context = build_scope_context(REPO_PATH, agent, event.culprit_file, STATE_DIR)
     progress(
@@ -149,6 +174,10 @@ def list_incidents(limit: int = 20) -> dict[str, list[dict[str, Any]]]:
 def ingest_event(event: ErrorEvent, background_tasks: BackgroundTasks) -> dict[str, str]:
     if not is_safe_event_id(event.event_id):
         raise HTTPException(status_code=422, detail="event_id inválido")
+    if event_store.has_event(event.event_id):
+        # Reenviar um event_id já salvo sobrescreveria o incidente e misturaria as linhas
+        # do tempo; o SDK gera um uuid novo a cada erro.
+        raise HTTPException(status_code=409, detail="event_id já recebido")
     config = load_scope_config(SCOPE_FILE)
     agent = match_agent_for_file(event.culprit_file, config)
 

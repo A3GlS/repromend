@@ -9,6 +9,7 @@ from pathlib import Path
 from pydantic import BaseModel
 
 from repromend.daemon.orchestrator.loop import HealingOutcome
+from repromend.daemon.scope.ast_mapper import normalize_repo_path
 from repromend.schemas.config import AgentScopeConfig, SandboxConfig
 from repromend.schemas.events import ErrorEvent
 
@@ -145,7 +146,8 @@ class GitHubPRCreator:
         repo.create_git_ref(ref=f"refs/heads/{branch_name}", sha=base_ref.object.sha)
 
         for rel_path, content in sorted(outcome.patches.items()):
-            clean_path = Path(rel_path).as_posix().lstrip("./")
+            # Só o prefixo "./": lstrip("./") tirava o ponto de ".github/" e de ".env".
+            clean_path = normalize_repo_path(rel_path)
             commit_msg = f"fix({agent_name}): update {clean_path} for incident {event.event_id[:8]}"
             try:
                 existing = repo.get_contents(clean_path, ref=branch_name)

@@ -121,7 +121,7 @@ class _FakeRunner:
             run = CommandExecution(
                 command="pytest repro",
                 exit_code=1,
-                stdout="ZeroDivisionError",
+                stdout="E       ZeroDivisionError: division by zero",
                 stderr="",
                 duration_seconds=0.1,
             )
@@ -176,4 +176,4 @@ def test_orchestrator_reports_each_step(tmp_path: Path, monkeypatch: pytest.Monk
     ]
     red = steps[4][1]
     assert red["phase"] == "red" and red["failed_stage"] == "repro"
-    assert red["executions"][0]["output_tail"] == "ZeroDivisionError"
+    assert red["executions"][0]["output_tail"] == "E       ZeroDivisionError: division by zero"

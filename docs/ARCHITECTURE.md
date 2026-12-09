@@ -52,7 +52,8 @@ A arquitetura segue um padrão **orientado a eventos com máquina de estados exp
 ### Limitações conhecidas
 
 - O contexto enviado ao modelo é lido da cópia de trabalho do repositório, não do `commit_sha` do incidente; a sandbox roda no commit do incidente.
-- Os eventos são processados um a um, em *background tasks* do próprio daemon (sem fila externa).
+- Os ciclos de correção rodam em *background tasks* do próprio daemon, limitados por `REPROMEND_MAX_CONCURRENT_JOBS` (padrão 1); os demais esperam com o passo `queued`. Sem fila externa: a fila se perde se o daemon reiniciar.
+- O cooldown decide e registra numa transação SQLite (`BEGIN IMMEDIATE`): numa rajada de erros iguais, só um vira incidente.
 
 ---
 

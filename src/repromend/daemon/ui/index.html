@@ -54,7 +54,7 @@
   .badge { font-size: 11px; font-weight: 600; padding: 2px 8px; border-radius: 10px;
            white-space: nowrap; border: 1px solid currentColor; }
   .s-fixed { color: var(--ok); } .s-error, .s-repro_failed, .s-max_iterations_exceeded,
-  .s-guardrail_blocked { color: var(--bad); } .s-waiting_llm, .s-external { color: var(--warn); }
+  .s-guardrail_blocked { color: var(--bad); } .s-waiting_llm, .s-external, .s-queued { color: var(--warn); }
   .s-running, .s-received { color: var(--run); }
   #detail { overflow-y: auto; padding: 20px 24px 60px; }
   #detail .placeholder { color: var(--muted); margin-top: 40px; text-align: center; }
@@ -110,7 +110,7 @@
 const STATUS = {
   received: "recebido", running: "em andamento", waiting_llm: "aguardando LLM",
   fixed: "corrigido", repro_failed: "não reproduziu", max_iterations_exceeded: "sem correção",
-  guardrail_blocked: "bloqueado", error: "erro", done: "concluído", external: "externo",
+  guardrail_blocked: "bloqueado", error: "erro", done: "concluído", external: "externo", queued: "na fila",
 };
 const STEP = {
   received: "Evento recebido", context_built: "Contexto do módulo montado",
@@ -119,7 +119,7 @@ const STEP = {
   sandbox_finished: "Sandbox terminou", repro_confirmed: "Bug reproduzido (RED)",
   repro_failed: "Bug não reproduzido", patch_proposed: "Correção proposta",
   guardrail_blocked: "Guardrail bloqueou", pr: "Pull Request", error: "Erro no ciclo",
-  triage: "Problema externo", alert: "Alerta",
+  triage: "Problema externo", alert: "Alerta", queued: "Na fila",
 };
 
 // ?incident=<id> abre direto um incidente (é o link que vai no alerta).
@@ -280,6 +280,7 @@ function describe(entry) {
     case "guardrail_blocked": return entry.reason;
     case "pr": return entry.message;
     case "error": return entry.message;
+    case "queued": return `esperando: ${entry.running} ciclo(s) em andamento`;
     case "triage": return `${entry.service}: ${entry.diagnosis}`;
     case "alert": return `${entry.sent ? "enviado" : "não enviado"} (${entry.kind}): ${entry.message}`;
     default: return "";

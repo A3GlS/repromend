@@ -2,6 +2,7 @@
 # Copyright (c) 2026 Vitor Alberto Boarreto
 
 import sqlite3
+from contextlib import closing
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
@@ -12,8 +13,12 @@ class CooldownStore:
         self.db_path.parent.mkdir(parents=True, exist_ok=True)
         self._init_db()
 
+    def _connect(self) -> sqlite3.Connection:
+        # isolation_level=None: as transações são abertas à mão (BEGIN IMMEDIATE).
+        return sqlite3.connect(self.db_path, timeout=30, isolation_level=None)
+
     def _init_db(self) -> None:
-        with sqlite3.connect(self.db_path) as conn:
+        with closing(self._connect()) as conn:
             conn.execute(
                 """
                 CREATE TABLE IF NOT EXISTS incident_cooldowns (
@@ -26,34 +31,53 @@ class CooldownStore:
             )
 
     def should_process(self, fingerprint: str, agent_name: str, cooldown_minutes: int) -> bool:
+        """Decide e registra numa transação só.
+
+        Numa rajada de erros iguais (requisições concorrentes), exatamente um evento passa.
+        Antes, cada requisição lia "não visto" antes de qualquer outra gravar, e a rajada
+        inteira virava incidentes separados (um ciclo com o modelo e um PR para cada).
+        """
         now = datetime.now(UTC)
-        with sqlite3.connect(self.db_path) as conn:
-            row = conn.execute(
-                (
-                    "SELECT last_triggered_at, occurrences "
-                    "FROM incident_cooldowns WHERE fingerprint = ?"
-                ),
-                (fingerprint,),
-            ).fetchone()
+        with closing(self._connect()) as conn:
+            conn.execute("BEGIN IMMEDIATE")  # trava de escrita já na leitura
+            try:
+                allowed = self._register(conn, fingerprint, agent_name, cooldown_minutes, now)
+            except BaseException:
+                conn.execute("ROLLBACK")
+                raise
+            conn.execute("COMMIT")
+            return allowed
 
-            if row is not None:
-                last_seen = datetime.fromisoformat(row[0])
-                conn.execute(
-                    "UPDATE incident_cooldowns SET occurrences = ? WHERE fingerprint = ?",
-                    (row[1] + 1, fingerprint),
-                )
-                if now - last_seen < timedelta(minutes=cooldown_minutes):
-                    return False
-
+    @staticmethod
+    def _register(
+        conn: sqlite3.Connection,
+        fingerprint: str,
+        agent_name: str,
+        cooldown_minutes: int,
+        now: datetime,
+    ) -> bool:
+        row = conn.execute(
+            "SELECT last_triggered_at FROM incident_cooldowns WHERE fingerprint = ?",
+            (fingerprint,),
+        ).fetchone()
+        if row is None:
             conn.execute(
-                """
-                INSERT INTO incident_cooldowns (
-                    fingerprint, agent_name, last_triggered_at, occurrences
-                )
-                VALUES (?, ?, ?, 1)
-                ON CONFLICT(fingerprint) DO UPDATE SET
-                    last_triggered_at = excluded.last_triggered_at
-                """,
+                "INSERT INTO incident_cooldowns "
+                "(fingerprint, agent_name, last_triggered_at, occurrences) VALUES (?, ?, ?, 1)",
                 (fingerprint, agent_name, now.isoformat()),
             )
             return True
+
+        if now - datetime.fromisoformat(row[0]) < timedelta(minutes=cooldown_minutes):
+            conn.execute(
+                "UPDATE incident_cooldowns SET occurrences = occurrences + 1 WHERE fingerprint = ?",
+                (fingerprint,),
+            )
+            return False
+
+        conn.execute(
+            "UPDATE incident_cooldowns SET last_triggered_at = ?, occurrences = occurrences + 1 "
+            "WHERE fingerprint = ?",
+            (now.isoformat(), fingerprint),
+        )
+        return True
