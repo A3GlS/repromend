@@ -22,3 +22,6 @@ htmlcov/
 .codeguard/outcomes/
 .codeguard/pr_drafts/
 .codeguard/*.log
+.codeguard/llm/
+.codeguard/memory/
+.codeguard/progress/

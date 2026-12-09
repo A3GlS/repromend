@@ -44,3 +44,24 @@ def test_build_scope_context_reads_memory_and_scope(tmp_path: Path) -> None:
     assert "app/modules/estoque/service.py" in bundle.scope_files
     assert "Nunca permitir saldo < 0" in bundle.module_memory
     assert not (tmp_path / ".codeguard").exists()
+
+
+def test_culprit_file_always_in_scope_and_first(tmp_path: Path) -> None:
+    mod_dir = tmp_path / "app" / "modules" / "estoque"
+    mod_dir.mkdir(parents=True)
+    for name in ["a.py", "b.py", "c.py", "zz_turnover.py"]:
+        (mod_dir / name).write_text(f"# {name}\n", encoding="utf-8")
+    agent = AgentScopeConfig(
+        name="estoque-guardian",
+        owner_paths=["app/modules/estoque/**"],
+        test_commands=TestCommandsConfig(unit="pytest"),
+    )
+
+    bundle = build_scope_context(
+        tmp_path, agent, "./app/modules/estoque/zz_turnover.py", tmp_path, max_scope_files=2
+    )
+
+    assert list(bundle.scope_files) == [
+        "app/modules/estoque/zz_turnover.py",
+        "app/modules/estoque/a.py",
+    ]

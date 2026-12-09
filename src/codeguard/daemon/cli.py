@@ -165,6 +165,7 @@ def replay(
         runner=runner,
         state_dir=resolved_state,
         api_base=os.getenv("LLM_API_BASE") or None,
+        progress=lambda step, data: store.append_progress(event.event_id, step, data),
     )
 
     outcome = orchestrator.heal(event=event, sandbox_cfg=config.sandbox, context=context)
@@ -176,6 +177,9 @@ def replay(
             dry_run=not open_pr, drafts_dir=resolved_state / "pr_drafts"
         )
         pr_result = pr_creator.create_fix_pr(agent.name, event, outcome)
+        store.append_progress(
+            event.event_id, "pr", {"message": pr_result.message, "url": pr_result.pr_url}
+        )
         typer.echo(pr_result.message)
     elif outcome.last_stderr:
         typer.echo(outcome.last_stderr[:1500])

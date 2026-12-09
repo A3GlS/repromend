@@ -92,11 +92,17 @@ def build_scope_context(
     )
 
     scope_files: dict[str, str] = {}
+    # O arquivo culpado entra sempre e primeiro: sem ele o LLM não vê o código que quebrou
+    # (antes, num módulo com mais de `max_scope_files` arquivos, a ordem alfabética o deixava
+    # de fora).
+    culprit_rel = normalize_repo_path(culprit_file)
+    if culprit_code and any(fnmatch(culprit_rel, pattern) for pattern in agent.owner_paths):
+        scope_files[culprit_rel] = culprit_code
     for pattern in agent.owner_paths:
         for path in sorted(repo_root.glob(pattern)):
             if path.is_file() and path.suffix == ".py" and len(scope_files) < max_scope_files:
                 rel = path.relative_to(repo_root).as_posix()
-                scope_files[rel] = path.read_text(encoding="utf-8", errors="replace")
+                scope_files.setdefault(rel, path.read_text(encoding="utf-8", errors="replace"))
 
     read_only_signatures: dict[str, str] = {}
     for rel_path in agent.read_only_context:

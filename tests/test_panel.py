@@ -1,0 +1,178 @@
+import json
+from pathlib import Path
+from typing import Any
+
+import pytest
+from fastapi.testclient import TestClient
+
+from codeguard.daemon import api
+from codeguard.daemon.orchestrator.loop import (
+    HealingOrchestrator,
+    PatchProposal,
+    ReproTestProposal,
+)
+from codeguard.daemon.scope.ast_mapper import ScopeContextBundle
+from codeguard.daemon.storage import EventStore
+from codeguard.schemas.config import AgentScopeConfig, SandboxConfig, TestCommandsConfig
+from codeguard.schemas.events import CommandExecution, ErrorEvent, SandboxResult
+
+
+def _event(event_id: str = "evt1") -> ErrorEvent:
+    return ErrorEvent(
+        event_id=event_id,
+        fingerprint="fp",
+        exception_type="ZeroDivisionError",
+        exception_message="division by zero",
+        culprit_file="app/modules/estoque/service.py",
+        culprit_function="cobertura",
+        frames=[],
+    )
+
+
+def test_status_follows_the_timeline(tmp_path: Path) -> None:
+    store = EventStore(tmp_path)
+    store.save_event(_event())
+    assert store.list_incidents()[0]["status"] == "received"
+
+    store.append_progress("evt1", "received", {"agent": "estoque-guardian"})
+    store.append_progress("evt1", "llm_request", {"schema": "ReproTestProposal"})
+    incident = store.list_incidents()[0]
+    assert incident["status"] == "waiting_llm"
+    assert incident["agent"] == "estoque-guardian"
+
+    store.append_progress("evt1", "llm_response", {"schema": "ReproTestProposal"})
+    assert store.list_incidents()[0]["status"] == "running"
+
+    store.append_progress("evt1", "error", {"message": "boom"})
+    assert store.list_incidents()[0]["status"] == "error"
+
+    (tmp_path / "outcomes" / "evt1.json").write_text(
+        json.dumps({"event_id": "evt1", "outcome": {"status": "fixed"}}), encoding="utf-8"
+    )
+    assert store.list_incidents()[0]["status"] == "fixed"
+
+
+def test_detail_lists_llm_exchanges_and_draft(tmp_path: Path) -> None:
+    store = EventStore(tmp_path)
+    store.save_event(_event())
+    exchange = tmp_path / "llm" / "evt1"
+    exchange.mkdir(parents=True)
+    (exchange / "01-ReproTestProposal.prompt.md").write_text("PEDIDO", encoding="utf-8")
+    (exchange / "01-ReproTestProposal.response.json").write_text("{}", encoding="utf-8")
+    (exchange / "02-PatchProposal.prompt.md").write_text("PEDIDO 2", encoding="utf-8")
+    (tmp_path / "pr_drafts").mkdir()
+    (tmp_path / "pr_drafts" / "pr_evt1.md").write_text("# PR", encoding="utf-8")
+
+    detail = store.incident_detail("evt1")
+
+    assert detail is not None
+    assert [x["name"] for x in detail["llm"]] == ["01-ReproTestProposal", "02-PatchProposal"]
+    assert detail["llm"][0]["response"] == "{}"
+    assert detail["llm"][1]["response"] is None
+    assert detail["pr_draft"] == "# PR"
+
+
+@pytest.mark.parametrize("bad", ["../evt1", "a/b", "x" * 65, ""])
+def test_unsafe_event_ids_never_touch_files(tmp_path: Path, bad: str) -> None:
+    store = EventStore(tmp_path)
+    assert store.incident_detail(bad) is None
+    store.append_progress(bad, "received")
+    assert list((tmp_path / "progress").iterdir()) == []
+    with pytest.raises(ValueError):
+        store.save_event(_event(bad))
+
+
+@pytest.fixture
+def client(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> TestClient:
+    scope = tmp_path / "agent-scope.yaml"
+    scope.write_text(
+        "version: 1\nagents:\n  - name: estoque-guardian\n"
+        "    owner_paths: ['app/modules/estoque/**']\n"
+        "    test_commands: {unit: 'pytest'}\n",
+        encoding="utf-8",
+    )
+    monkeypatch.setattr(api, "SCOPE_FILE", scope)
+    monkeypatch.setattr(api, "event_store", EventStore(tmp_path / "state"))
+    return TestClient(api.app)
+
+
+def test_ui_and_incident_endpoints(client: TestClient) -> None:
+    page = client.get("/ui")
+    assert page.status_code == 200 and "CodeGuard" in page.text
+
+    assert client.get("/api/incidents").json() == {"incidents": []}
+    assert client.get("/api/incidents/nope").status_code == 404
+    assert client.get("/api/info").json()["agents"] == ["estoque-guardian"]
+
+
+def test_ingest_rejects_unsafe_event_id(client: TestClient) -> None:
+    payload = _event("../../x").model_dump(mode="json")
+    assert client.post("/events", json=payload).status_code == 422
+
+
+class _FakeRunner:
+    def __init__(self) -> None:
+        self.calls = 0
+
+    def run_validation(self, **_: Any) -> SandboxResult:
+        self.calls += 1
+        if self.calls == 1:  # RED: o teste de reprodução falha com a exceção original
+            run = CommandExecution(
+                command="pytest repro",
+                exit_code=1,
+                stdout="ZeroDivisionError",
+                stderr="",
+                duration_seconds=0.1,
+            )
+            return SandboxResult(run_id="r1", success=False, failed_stage="repro", executions=[run])
+        run = CommandExecution(
+            command="pytest", exit_code=0, stdout="ok", stderr="", duration_seconds=0.1
+        )
+        return SandboxResult(run_id="r2", success=True, executions=[run])
+
+
+def test_orchestrator_reports_each_step(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    steps: list[tuple[str, dict[str, Any]]] = []
+    agent = AgentScopeConfig(
+        name="estoque-guardian",
+        owner_paths=["app/modules/estoque/**"],
+        test_commands=TestCommandsConfig(unit="pytest"),
+    )
+    orchestrator = HealingOrchestrator(
+        model="mock",
+        runner=_FakeRunner(),  # type: ignore[arg-type]
+        state_dir=tmp_path,
+        progress=lambda step, data: steps.append((step, data)),
+    )
+    answers = iter(
+        [
+            ReproTestProposal(test_filename="test_r.py", test_code="x", rationale="r"),
+            PatchProposal(
+                root_cause="sem guarda",
+                files={"app/modules/estoque/service.py": "ok"},
+                learned_invariant="venda zero",
+            ),
+        ]
+    )
+    monkeypatch.setattr(orchestrator, "_ask_llm", lambda prompt, schema: next(answers))
+    context = ScopeContextBundle(agent, "", {}, {}, "")
+
+    outcome = orchestrator.heal(_event(), SandboxConfig(), context)
+
+    assert outcome.status == "fixed"
+    assert [name for name, _ in steps] == [
+        "llm_request",
+        "llm_response",
+        "repro_proposed",
+        "sandbox_started",
+        "sandbox_finished",
+        "repro_confirmed",
+        "llm_request",
+        "llm_response",
+        "patch_proposed",
+        "sandbox_started",
+        "sandbox_finished",
+    ]
+    red = steps[4][1]
+    assert red["phase"] == "red" and red["failed_stage"] == "repro"
+    assert red["executions"][0]["output_tail"] == "ZeroDivisionError"

@@ -2,9 +2,10 @@
 # Copyright (c) 2026 Vitor Alberto Boarreto
 
 import json
+from collections.abc import Callable
 from fnmatch import fnmatch
 from pathlib import Path, PurePosixPath, PureWindowsPath
-from typing import Literal, TypeVar
+from typing import Any, Literal, TypeVar
 
 import litellm
 from pydantic import BaseModel, Field
@@ -20,6 +21,9 @@ from codeguard.schemas.config import AgentScopeConfig, SandboxConfig
 from codeguard.schemas.events import ErrorEvent, SandboxResult
 
 SchemaT = TypeVar("SchemaT", bound=BaseModel)
+
+# Recebe (passo, dados) a cada etapa do ciclo; o daemon grava na linha do tempo do painel.
+ProgressCallback = Callable[[str, dict[str, Any]], None]
 
 SYSTEM_PROMPT = (
     "Responda exclusivamente com JSON válido aderente ao schema solicitado. "
@@ -65,6 +69,7 @@ class HealingOrchestrator:
         state_dir: Path,
         api_base: str | None = None,
         manual_timeout_seconds: float = 3600,
+        progress: ProgressCallback | None = None,
     ) -> None:
         """`api_base` aponta o LiteLLM para outro servidor (ex.: Ollama em outra máquina,
         `http://192.168.0.10:11434`). Com `model` em `manual/...`, ninguém é chamado: os
@@ -75,6 +80,11 @@ class HealingOrchestrator:
         self.api_base = api_base
         self.manual_timeout_seconds = manual_timeout_seconds
         self._manual_exchange: ManualLLMExchange | None = None
+        self._progress = progress
+
+    def _report(self, step: str, **data: Any) -> None:
+        if self._progress is not None:
+            self._progress(step, data)
 
     def heal(
         self,
@@ -95,7 +105,14 @@ class HealingOrchestrator:
             Path(agent.test_commands.repro_dir) / Path(repro.test_filename).name
         ).as_posix()
         repro_cmd = f"pytest {repro_rel_path} -x -q"
+        self._report(
+            "repro_proposed",
+            path=repro_rel_path,
+            rationale=repro.rationale,
+            code=repro.test_code,
+        )
 
+        self._report("sandbox_started", phase="red", attempt=0)
         red_result = self.runner.run_validation(
             sandbox_cfg=sandbox_cfg,
             agent_cfg=agent,
@@ -103,10 +120,12 @@ class HealingOrchestrator:
             patches={repro_rel_path: repro.test_code},
             extra_test_command=repro_cmd,
         )
+        self._report("sandbox_finished", phase="red", attempt=0, **_sandbox_summary(red_result))
 
         if agent.guardrails.require_repro_test and not self._reproduced_expected_bug(
             red_result, event.exception_type
         ):
+            self._report("repro_failed", expected=event.exception_type)
             return HealingOutcome(
                 status="repro_failed",
                 iterations_used=0,
@@ -114,13 +133,23 @@ class HealingOrchestrator:
                 last_stderr=self._last_error_output(red_result),
             )
 
+        self._report("repro_confirmed", exception_type=event.exception_type)
+
         # --- FASE GREEN: iterar correção dentro do escopo ---
         feedback = self._last_error_output(red_result)
         for attempt in range(1, agent.guardrails.max_iterations + 1):
             proposal = self._generate_patch(event, context, repro.test_code, feedback)
+            self._report(
+                "patch_proposed",
+                attempt=attempt,
+                root_cause=proposal.root_cause,
+                files=sorted(proposal.files),
+                learned_invariant=proposal.learned_invariant,
+            )
 
             guardrail_err = self._validate_guardrails(proposal.files, agent)
             if guardrail_err:
+                self._report("guardrail_blocked", attempt=attempt, reason=guardrail_err)
                 feedback = (
                     f"GUARDRAIL BLOQUEOU O PATCH: {guardrail_err}. "
                     "Corrija sem violar o escopo."
@@ -135,12 +164,16 @@ class HealingOrchestrator:
                 continue
 
             combined_patches = {repro_rel_path: repro.test_code, **proposal.files}
+            self._report("sandbox_started", phase="green", attempt=attempt)
             green_result = self.runner.run_validation(
                 sandbox_cfg=sandbox_cfg,
                 agent_cfg=agent,
                 commit_sha=event.commit_sha,
                 patches=combined_patches,
                 extra_test_command=repro_cmd,
+            )
+            self._report(
+                "sandbox_finished", phase="green", attempt=attempt, **_sandbox_summary(green_result)
             )
 
             if green_result.success:
@@ -203,6 +236,13 @@ class HealingOrchestrator:
         return self._call_structured_llm(prompt, PatchProposal)
 
     def _call_structured_llm(self, prompt: str, schema: type[SchemaT]) -> SchemaT:
+        manual = self._manual_exchange is not None
+        self._report("llm_request", schema=schema.__name__, manual=manual)
+        result = self._ask_llm(prompt, schema)
+        self._report("llm_response", schema=schema.__name__)
+        return result
+
+    def _ask_llm(self, prompt: str, schema: type[SchemaT]) -> SchemaT:
         if self._manual_exchange is not None:
             return self._manual_exchange.ask(SYSTEM_PROMPT, prompt, schema)
 
@@ -269,3 +309,25 @@ class HealingOrchestrator:
         )
         with memory_file.open("a", encoding="utf-8") as fh:
             fh.write(entry)
+
+
+def _output_of(stdout: str, stderr: str) -> str:
+    return f"{stdout}\n{stderr}" if stderr else stdout
+
+
+def _sandbox_summary(result: SandboxResult, tail_chars: int = 4000) -> dict[str, Any]:
+    """Resumo da execução na sandbox para a linha do tempo (fim da saída de cada comando)."""
+    return {
+        "run_id": result.run_id,
+        "success": result.success,
+        "failed_stage": result.failed_stage,
+        "executions": [
+            {
+                "command": step.command,
+                "exit_code": step.exit_code,
+                "duration_seconds": step.duration_seconds,
+                "output_tail": _output_of(step.stdout, step.stderr)[-tail_chars:],
+            }
+            for step in result.executions
+        ],
+    }

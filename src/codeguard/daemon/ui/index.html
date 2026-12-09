@@ -1,0 +1,350 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>CodeGuard · painel</title>
+<style>
+  :root {
+    --bg: #f6f7f9; --panel: #ffffff; --ink: #1c2330; --muted: #5d6879; --line: #e1e5eb;
+    --accent: #2f5bd3; --ok: #1f8a4c; --bad: #c4372c; --warn: #b26b00; --run: #2f5bd3;
+    --code-bg: #f1f3f6; --sel: #eaf0ff;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #12151b; --panel: #1a1f27; --ink: #e6e9ef; --muted: #98a2b3; --line: #2a313c;
+      --accent: #7aa2ff; --ok: #4cc283; --bad: #ff7a6e; --warn: #f0b44c; --run: #7aa2ff;
+      --code-bg: #11151b; --sel: #222b3d;
+    }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; font: 14px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif;
+         background: var(--bg); color: var(--ink); }
+  header { display: flex; align-items: center; gap: 16px; padding: 12px 20px;
+           border-bottom: 1px solid var(--line); background: var(--panel); }
+  header h1 { font-size: 16px; margin: 0; }
+  header .meta { color: var(--muted); font-size: 12px; display: flex; gap: 14px; flex-wrap: wrap; }
+  .live { width: 8px; height: 8px; border-radius: 50%; background: var(--ok); display: inline-block; }
+  .live.off { background: var(--bad); }
+  main { display: grid; grid-template-columns: minmax(220px, 320px) minmax(0, 1fr);
+         height: calc(100vh - 53px); }
+  #list { border-right: 1px solid var(--line); overflow-y: auto; background: var(--panel); }
+  @media (max-width: 760px) {
+    main { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr);
+           height: auto; }
+    #list { max-height: 30vh; border-right: 0; border-bottom: 1px solid var(--line); }
+    #detail { padding: 14px 12px 40px; }
+    header { flex-wrap: wrap; }
+  }
+  #list .empty { padding: 20px; color: var(--muted); }
+  .item { padding: 10px 14px; border-bottom: 1px solid var(--line); cursor: pointer; }
+  .item:hover { background: var(--sel); }
+  .item.selected { background: var(--sel); box-shadow: inset 3px 0 0 var(--accent); }
+  .item .exc { font-weight: 600; }
+  .item .where { color: var(--muted); font-size: 12px; overflow-wrap: anywhere; }
+  .item .row { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+  .badge { font-size: 11px; font-weight: 600; padding: 2px 8px; border-radius: 10px;
+           white-space: nowrap; border: 1px solid currentColor; }
+  .s-fixed { color: var(--ok); } .s-error, .s-repro_failed, .s-max_iterations_exceeded,
+  .s-guardrail_blocked { color: var(--bad); } .s-waiting_llm { color: var(--warn); }
+  .s-running, .s-received { color: var(--run); }
+  #detail { overflow-y: auto; padding: 20px 24px 60px; }
+  #detail .placeholder { color: var(--muted); margin-top: 40px; text-align: center; }
+  .card { background: var(--panel); border: 1px solid var(--line); border-radius: 8px;
+          padding: 14px 16px; margin-bottom: 14px; }
+  .card h2 { font-size: 13px; text-transform: uppercase; letter-spacing: .04em;
+             color: var(--muted); margin: 0 0 10px; }
+  .title { font-size: 18px; font-weight: 600; margin: 0 0 4px; word-break: break-word; }
+  dl { display: grid; grid-template-columns: max-content 1fr; gap: 4px 14px; margin: 8px 0 0; }
+  dt { color: var(--muted); } dd { margin: 0; min-width: 0; overflow-wrap: anywhere; }
+  .steps { display: flex; gap: 6px; flex-wrap: wrap; }
+  .step { flex: 1 1 110px; padding: 8px 10px; border-radius: 6px; border: 1px solid var(--line);
+          font-size: 12px; color: var(--muted); }
+  .step b { display: block; font-size: 13px; color: var(--ink); }
+  .step.done { border-color: var(--ok); } .step.done b { color: var(--ok); }
+  .step.active { border-color: var(--run); } .step.active b { color: var(--run); }
+  .step.failed { border-color: var(--bad); } .step.failed b { color: var(--bad); }
+  .step.waiting { border-color: var(--warn); } .step.waiting b { color: var(--warn); }
+  .banner { border: 1px solid var(--warn); border-radius: 8px; padding: 12px 14px;
+            margin-bottom: 14px; background: color-mix(in srgb, var(--warn) 10%, var(--panel)); }
+  .banner code { overflow-wrap: anywhere; }
+  .timeline { list-style: none; margin: 0; padding: 0; }
+  .timeline li { padding: 8px 0; border-bottom: 1px dashed var(--line); }
+  .timeline li:last-child { border-bottom: 0; }
+  .timeline .when { color: var(--muted); font-size: 12px; margin-right: 8px;
+                    font-variant-numeric: tabular-nums; }
+  .timeline .label { font-weight: 600; }
+  .timeline .info { color: var(--muted); margin-top: 2px; word-break: break-word; }
+  .exec { margin: 6px 0 0 0; }
+  .exec .cmd { font-family: ui-monospace, Consolas, monospace; font-size: 12px; }
+  .ok { color: var(--ok); } .bad { color: var(--bad); }
+  details { margin-top: 6px; } summary { cursor: pointer; color: var(--accent); }
+  pre { background: var(--code-bg); border: 1px solid var(--line); border-radius: 6px;
+        padding: 10px; overflow: auto; max-height: 420px; font: 12px/1.4 ui-monospace,
+        Consolas, monospace; white-space: pre-wrap; word-break: break-word; margin: 6px 0 0; }
+  button.copy { font-size: 11px; margin-left: 6px; cursor: pointer; }
+</style>
+</head>
+<body>
+<header>
+  <span class="live" id="live" title="conexão com o daemon"></span>
+  <h1>CodeGuard · painel</h1>
+  <div class="meta" id="meta"></div>
+</header>
+<main>
+  <nav id="list"><div class="empty">Carregando…</div></nav>
+  <section id="detail"><div class="placeholder">Escolha um incidente à esquerda.</div></section>
+</main>
+<script>
+"use strict";
+
+const STATUS = {
+  received: "recebido", running: "em andamento", waiting_llm: "aguardando LLM",
+  fixed: "corrigido", repro_failed: "não reproduziu", max_iterations_exceeded: "sem correção",
+  guardrail_blocked: "bloqueado", error: "erro", done: "concluído",
+};
+const STEP = {
+  received: "Evento recebido", context_built: "Contexto do módulo montado",
+  llm_request: "Pedido ao LLM", llm_response: "Resposta do LLM",
+  repro_proposed: "Teste de reprodução proposto", sandbox_started: "Sandbox iniciada",
+  sandbox_finished: "Sandbox terminou", repro_confirmed: "Bug reproduzido (RED)",
+  repro_failed: "Bug não reproduzido", patch_proposed: "Correção proposta",
+  guardrail_blocked: "Guardrail bloqueou", pr: "Pull Request", error: "Erro no ciclo",
+};
+
+let selected = null;
+const openKeys = new Set();
+
+function el(tag, attrs, ...children) {
+  const node = document.createElement(tag);
+  for (const [key, value] of Object.entries(attrs || {})) {
+    if (value === null || value === undefined || value === false) continue;
+    if (key === "class") node.className = value;
+    else if (key.startsWith("on")) node.addEventListener(key.slice(2), value);
+    else node.setAttribute(key, value);
+  }
+  for (const child of children.flat()) {
+    if (child === null || child === undefined || child === false) continue;
+    node.append(child instanceof Node ? child : document.createTextNode(String(child)));
+  }
+  return node;
+}
+
+function fold(key, label, content) {
+  const node = el("details", { open: openKeys.has(key) }, el("summary", {}, label), content);
+  node.addEventListener("toggle", () => node.open ? openKeys.add(key) : openKeys.delete(key));
+  return node;
+}
+
+function time(iso) {
+  if (!iso) return "";
+  const d = new Date(iso);
+  return d.toLocaleString("pt-BR", { day: "2-digit", month: "2-digit", hour: "2-digit",
+                                      minute: "2-digit", second: "2-digit" });
+}
+
+function badge(status) {
+  return el("span", { class: `badge s-${status}` }, STATUS[status] || status);
+}
+
+function copyButton(text) {
+  return el("button", { class: "copy", onclick: () => navigator.clipboard.writeText(text) },
+            "copiar");
+}
+
+async function getJson(url) {
+  const response = await fetch(url, { cache: "no-store" });
+  if (!response.ok) throw new Error(`${response.status} ${url}`);
+  return response.json();
+}
+
+async function loadInfo() {
+  try {
+    const info = await getJson("/api/info");
+    document.getElementById("meta").replaceChildren(
+      el("span", {}, "modelo: ", el("b", {}, info.model)),
+      el("span", {}, "repo: ", info.repo_path),
+      el("span", {}, "agentes: ", info.agents.join(", ") || "—"),
+    );
+  } catch (_) { /* o indicador de conexão já mostra */ }
+}
+
+async function loadList() {
+  const live = document.getElementById("live");
+  try {
+    const { incidents } = await getJson("/api/incidents");
+    live.classList.remove("off");
+    const list = document.getElementById("list");
+    if (!incidents.length) {
+      list.replaceChildren(el("div", { class: "empty" },
+        "Nenhum incidente ainda. Assim que a aplicação lançar um erro não tratado, ele aparece aqui."));
+      return;
+    }
+    if (!selected) selected = incidents[0].event_id;
+    list.replaceChildren(...incidents.map((inc) => el("div", {
+        class: `item${inc.event_id === selected ? " selected" : ""}`,
+        onclick: () => { selected = inc.event_id; openKeys.clear(); refresh(); },
+      },
+      el("div", { class: "row" }, el("span", { class: "exc" }, inc.exception_type), badge(inc.status)),
+      el("div", { class: "where" }, `${inc.culprit_file}:${inc.culprit_function}`),
+      el("div", { class: "where" }, `${time(inc.timestamp)} · ${inc.agent || "sem agente"}`),
+    )));
+  } catch (_) {
+    live.classList.add("off");
+  }
+}
+
+function phaseSteps(detail) {
+  const steps = detail.progress.map((p) => p.step);
+  const has = (name) => steps.includes(name);
+  const status = detail.status;
+  const finished = detail.outcome !== null || status === "error";
+  const sandboxRuns = detail.progress.filter((p) => p.step === "sandbox_finished");
+  const greenOk = sandboxRuns.some((p) => p.phase === "green" && p.success);
+  const state = (done, active, failed) => done ? "done" : failed ? "failed" : active ? "active" : "";
+  const waiting = status === "waiting_llm";
+  return [
+    ["Recebido", state(has("received"), false, false), "evento salvo"],
+    ["Contexto", state(has("context_built"), has("received") && !finished, false),
+      "arquivos do escopo"],
+    ["RED", has("repro_confirmed") ? "done" : has("repro_failed") ? "failed"
+      : (waiting && !has("repro_proposed")) ? "waiting" : has("context_built") && !finished ? "active" : "",
+      "reproduzir o bug"],
+    ["GREEN", greenOk ? "done" : ["max_iterations_exceeded", "guardrail_blocked"].includes(status)
+      ? "failed" : (waiting && has("repro_confirmed")) ? "waiting"
+      : has("repro_confirmed") && !finished ? "active" : "", "corrigir e validar"],
+    ["PR", has("pr") ? "done" : "", "rascunho ou PR"],
+  ];
+}
+
+function describe(entry) {
+  switch (entry.step) {
+    case "received": return `agente ${entry.agent}`;
+    case "context_built": return `${entry.scope_files.length} arquivo(s) do escopo, `
+      + `${entry.read_only.length} só leitura, memória ${entry.has_memory ? "com" : "vazia"} · ${entry.model}`;
+    case "llm_request": return `${entry.schema}${entry.manual ? " (manual: aguardando arquivo de resposta)" : ""}`;
+    case "llm_response": return entry.schema;
+    case "repro_proposed": return `${entry.path} — ${entry.rationale}`;
+    case "sandbox_started": return entry.phase === "red" ? "fase RED" : `fase GREEN, tentativa ${entry.attempt}`;
+    case "sandbox_finished": return `${entry.phase.toUpperCase()}${entry.attempt ? " #" + entry.attempt : ""}: `
+      + (entry.success ? "tudo verde" : `falhou em ${entry.failed_stage}`);
+    case "repro_confirmed": return `o teste falha com ${entry.exception_type}, como em produção`;
+    case "repro_failed": return `o teste não falhou com ${entry.expected}`;
+    case "patch_proposed": return `tentativa ${entry.attempt}: ${entry.root_cause}`;
+    case "guardrail_blocked": return entry.reason;
+    case "pr": return entry.message;
+    case "error": return entry.message;
+    default: return "";
+  }
+}
+
+function timelineItem(entry, index) {
+  const key = `t${index}`;
+  const extra = [];
+  if (entry.step === "sandbox_finished") {
+    for (const [i, run] of entry.executions.entries()) {
+      extra.push(el("div", { class: "exec" },
+        el("span", { class: run.exit_code === 0 ? "ok" : "bad" }, run.exit_code === 0 ? "✓ " : `✗ ${run.exit_code} `),
+        el("span", { class: "cmd" }, run.command), ` · ${run.duration_seconds}s`,
+        fold(`${key}-${i}`, "saída", el("pre", {}, run.output_tail || "(sem saída)"))));
+    }
+  }
+  if (entry.step === "repro_proposed") extra.push(fold(key, "código do teste", el("pre", {}, entry.code)));
+  if (entry.step === "patch_proposed") {
+    extra.push(el("div", { class: "info" }, `arquivos: ${entry.files.join(", ") || "nenhum"}`));
+    extra.push(el("div", { class: "info" }, `invariante: ${entry.learned_invariant}`));
+  }
+  return el("li", {},
+    el("span", { class: "when" }, time(entry.at)),
+    el("span", { class: `label ${entry.step === "error" || entry.step.endsWith("failed")
+      || entry.step === "guardrail_blocked" ? "bad" : ""}` }, STEP[entry.step] || entry.step),
+    el("div", { class: "info" }, describe(entry)), extra);
+}
+
+function renderDetail(detail) {
+  const ev = detail.event;
+  const cards = [];
+  cards.push(el("div", { class: "card" },
+    el("div", { class: "row" }, badge(detail.status)),
+    el("p", { class: "title" }, `${ev.exception_type}: ${ev.exception_message}`),
+    el("dl", {},
+      el("dt", {}, "onde"), el("dd", {}, `${ev.culprit_file}:${ev.culprit_function}`),
+      el("dt", {}, "requisição"), el("dd", {}, ev.request ? `${ev.request.method} ${ev.request.path}` : "—"),
+      el("dt", {}, "commit"), el("dd", {}, ev.commit_sha),
+      el("dt", {}, "ambiente"), el("dd", {}, ev.environment),
+      el("dt", {}, "evento"), el("dd", {}, ev.event_id, " · fingerprint ", ev.fingerprint)),
+    fold("frames", "stack trace", el("pre", {}, ev.frames.map(
+      (f) => `${f.filename}:${f.lineno} em ${f.function}\n    ${f.code_line || ""}`).join("\n"))),
+    ev.request ? fold("request", "requisição (já redigida)", el("pre", {}, JSON.stringify(ev.request, null, 2))) : null,
+  ));
+
+  cards.push(el("div", { class: "card" }, el("h2", {}, "Ciclo"),
+    el("div", { class: "steps" }, phaseSteps(detail).map(([name, state, hint]) =>
+      el("div", { class: `step ${state}` }, el("b", {}, name), hint)))));
+
+  const pending = detail.llm.filter((x) => x.response === null);
+  if (detail.status === "waiting_llm" && pending.length) {
+    const last = pending[pending.length - 1];
+    cards.push(el("div", { class: "banner" },
+      el("b", {}, "Aguardando resposta manual do LLM"),
+      el("div", {}, "Pedido: ", el("code", {}, last.prompt_file), copyButton(last.prompt_file)),
+      el("div", {}, "Grave o JSON em: ", el("code", {}, last.response_file), copyButton(last.response_file)),
+      last.error ? el("div", { class: "bad" }, `Última resposta rejeitada: ${last.error.slice(0, 300)}`) : null));
+  }
+
+  cards.push(el("div", { class: "card" }, el("h2", {}, "Linha do tempo"),
+    detail.progress.length ? el("ul", { class: "timeline" }, detail.progress.map(timelineItem))
+      : el("div", { class: "info" }, "Sem passos ainda.")));
+
+  if (detail.llm.length) {
+    cards.push(el("div", { class: "card" }, el("h2", {}, "Trocas com o LLM"),
+      detail.llm.map((x) => el("div", {},
+        el("b", {}, x.name), " ", x.response === null ? el("span", { class: "s-waiting_llm" }, "aguardando")
+          : el("span", { class: "ok" }, "respondido"),
+        x.rejected ? el("span", { class: "bad" }, ` · ${x.rejected} rejeitada(s)`) : null,
+        fold(`p-${x.name}`, "pedido", el("pre", {}, x.prompt)),
+        x.response !== null ? fold(`r-${x.name}`, "resposta", el("pre", {}, x.response)) : null))));
+  }
+
+  if (detail.outcome) {
+    const out = detail.outcome.outcome;
+    cards.push(el("div", { class: "card" }, el("h2", {}, "Resultado"),
+      el("dl", {},
+        el("dt", {}, "situação"), el("dd", {}, badge(out.status)),
+        el("dt", {}, "iterações"), el("dd", {}, out.iterations_used),
+        el("dt", {}, "causa"), el("dd", {}, out.root_cause || "—"),
+        el("dt", {}, "invariante"), el("dd", {}, out.learned_invariant || "—")),
+      Object.entries(out.patches || {}).map(([path, content]) =>
+        fold(`patch-${path}`, path, el("pre", {}, content))),
+      out.last_stderr ? fold("stderr", "última saída", el("pre", {}, out.last_stderr)) : null));
+  }
+
+  if (detail.pr_draft) {
+    cards.push(el("div", { class: "card" }, el("h2", {}, "Rascunho do Pull Request"),
+      fold("draft", "abrir rascunho", el("pre", {}, detail.pr_draft))));
+  }
+
+  const container = document.getElementById("detail");
+  const scroll = container.scrollTop;
+  container.replaceChildren(...cards);
+  container.scrollTop = scroll;
+}
+
+async function loadDetail() {
+  if (!selected) return;
+  try {
+    renderDetail(await getJson(`/api/incidents/${encodeURIComponent(selected)}`));
+  } catch (_) { /* tenta de novo no próximo ciclo */ }
+}
+
+async function refresh() {
+  await loadList();
+  await loadDetail();
+}
+
+loadInfo();
+refresh();
+setInterval(refresh, 2000);
+</script>
+</body>
+</html>
