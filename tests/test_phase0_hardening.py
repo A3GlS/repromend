@@ -149,3 +149,16 @@ def test_sandbox_env_is_parsed() -> None:
     )
     assert cfg.env == {"APP_ENV": "development"}
     assert cfg.timeout_seconds == 600
+
+
+def test_container_runs_as_host_user_on_posix(monkeypatch: pytest.MonkeyPatch) -> None:
+    # No Linux, o workspace é 700 do usuário do daemon e o container roda com
+    # cap_drop=ALL: como root ele não lê os arquivos (falhou assim no CI).
+    from repromend.daemon.sandbox import runner as runner_module
+
+    monkeypatch.setattr(runner_module.os, "getuid", lambda: 1001, raising=False)
+    monkeypatch.setattr(runner_module.os, "getgid", lambda: 127, raising=False)
+    assert runner_module.container_user() == "1001:127"
+
+    monkeypatch.delattr(runner_module.os, "getuid")
+    assert runner_module.container_user() is None

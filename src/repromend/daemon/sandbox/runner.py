@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: MIT
 # Copyright (c) 2026 Vitor Alberto Boarreto
 
+import os
 import shutil
 import subprocess
 import tempfile
@@ -20,6 +21,21 @@ from repromend.schemas.events import CommandExecution, SandboxResult
 
 # Mesmo código de saída do `timeout` do coreutils, para quem já lê esse padrão.
 TIMEOUT_EXIT_CODE = 124
+
+
+def container_user() -> str | None:
+    """Usuário do container da aplicação: o mesmo do host, quando o host é POSIX.
+
+    No Linux, o workspace sai de `mkdtemp` (modo 700, dono = usuário do daemon) e o
+    container roda com `cap_drop=ALL`: como root sem CAP_DAC_OVERRIDE, ele nem consegue
+    ler os arquivos. Rodando com o uid/gid do host, lê e escreve no workspace e não é
+    root. No Windows/macOS o Docker Desktop traduz as permissões e o padrão da imagem vale.
+    """
+    getuid = getattr(os, "getuid", None)
+    getgid = getattr(os, "getgid", None)
+    if getuid is None or getgid is None:
+        return None
+    return f"{getuid()}:{getgid()}"
 
 
 class SandboxRunner:
@@ -57,6 +73,10 @@ class SandboxRunner:
             )
 
             env_vars: dict[str, str] = {"PYTHONUNBUFFERED": "1"}
+            user = container_user()
+            if user is not None:
+                # O uid do host não existe no /etc/passwd da imagem: HOME gravável.
+                env_vars["HOME"] = "/tmp"
 
             if sandbox_cfg.postgres:
                 pg = sandbox_cfg.postgres
@@ -81,6 +101,7 @@ class SandboxRunner:
                 nano_cpus=int(sandbox_cfg.cpu_cores * 1_000_000_000),
                 pids_limit=128,
                 cap_drop=["ALL"],
+                user=user,
             )
 
             # 1. Setup (migrations + seed de mocks)
