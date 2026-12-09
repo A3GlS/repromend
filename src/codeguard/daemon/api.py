@@ -23,6 +23,7 @@ REPO_PATH = Path(os.getenv("CODEGUARD_REPO_PATH", "/workspace/repo")).resolve()
 SCOPE_FILE = Path(os.getenv("CODEGUARD_SCOPE_FILE", str(REPO_PATH / "agent-scope.yaml")))
 STATE_DIR = Path(os.getenv("CODEGUARD_STATE_DIR", ".codeguard"))
 LLM_MODEL = os.getenv("LLM_MODEL", DEFAULT_LLM_MODEL)
+LLM_API_BASE = os.getenv("LLM_API_BASE") or None
 
 app = FastAPI(title="CodeGuard Daemon", version="0.2.0")
 cooldown_store = CooldownStore(STATE_DIR / "state.db")
@@ -37,7 +38,9 @@ def _run_healing_job(event: ErrorEvent) -> None:
 
     context = build_scope_context(REPO_PATH, agent, event.culprit_file, STATE_DIR)
     runner = SandboxRunner(REPO_PATH)
-    orchestrator = HealingOrchestrator(model=LLM_MODEL, runner=runner, state_dir=STATE_DIR)
+    orchestrator = HealingOrchestrator(
+        model=LLM_MODEL, runner=runner, state_dir=STATE_DIR, api_base=LLM_API_BASE
+    )
 
     outcome = orchestrator.heal(event=event, sandbox_cfg=config.sandbox, context=context)
 

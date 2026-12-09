@@ -161,7 +161,10 @@ def replay(
     context = build_scope_context(resolved_repo, agent, event.culprit_file, resolved_state)
     runner = SandboxRunner(resolved_repo)
     orchestrator = HealingOrchestrator(
-        model=resolved_model, runner=runner, state_dir=resolved_state
+        model=resolved_model,
+        runner=runner,
+        state_dir=resolved_state,
+        api_base=os.getenv("LLM_API_BASE") or None,
     )
 
     outcome = orchestrator.heal(event=event, sandbox_cfg=config.sandbox, context=context)
