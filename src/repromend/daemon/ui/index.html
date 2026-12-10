@@ -1123,16 +1123,14 @@ function patrol() {
   const box = document.getElementById("mascot");
   let x = 0;
   const range = () => Math.max(0, Math.min(innerWidth * 0.5, innerWidth - 340));
+  let walkTimer = null;
+  // Fora do modo "andando": volta direto para o canto, sem passos, virado para a frente.
   backToCorner = () => {
-    if (!x) return;
-    const seconds = Math.abs(x) / WALK_PX_PER_S;
-    const visible = !box.hidden;
-    box.classList.toggle("facing-right", visible);
-    box.classList.toggle("walking", visible);
-    box.style.transitionDuration = visible ? `${seconds}s` : "0s";
+    clearTimeout(walkTimer);
+    box.classList.remove("walking", "facing-right");
+    box.style.transitionDuration = "0s";
     box.style.transform = "translateX(0px)";
     x = 0;
-    setTimeout(() => box.classList.remove("walking"), visible ? seconds * 1000 : 0);
   };
   function step() {
     const quiet = matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -1145,7 +1143,8 @@ function patrol() {
       box.style.transitionDuration = `${seconds}s`;
       box.style.transform = `translateX(${target}px)`;
       x = target;
-      setTimeout(() => box.classList.remove("walking"), seconds * 1000);
+      clearTimeout(walkTimer);
+      walkTimer = setTimeout(() => box.classList.remove("walking"), seconds * 1000);
     }
     setTimeout(step, PATROL_MIN_MS + Math.random() * (PATROL_MAX_MS - PATROL_MIN_MS));
   }
