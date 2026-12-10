@@ -1174,10 +1174,11 @@ const Bot = (() => {
     setTimeout(() => box.classList.remove(cls), ms);
   }
 
-  function walkTo(target) {
+  // onArrive só roda se ele chegar mesmo: parar para falar ou outra caminhada cancelam.
+  function walkTo(target, onArrive) {
     target = Math.max(-range(), Math.min(0, target));
     const seconds = Math.abs(target - x) / WALK_PX_PER_S;
-    if (seconds < 0.3) return 0;
+    if (seconds < 0.3) { if (onArrive) onArrive(); return; }
     box.classList.toggle("facing-right", target > x);
     box.classList.add("walking");
     box.style.transitionDuration = `${seconds}s`;
@@ -1185,8 +1186,10 @@ const Bot = (() => {
     hide();
     x = target;
     clearTimeout(walkTimer);
-    walkTimer = setTimeout(() => box.classList.remove("walking"), seconds * 1000);
-    return seconds * 1000;
+    walkTimer = setTimeout(() => {
+      box.classList.remove("walking");
+      if (onArrive) onArrive();
+    }, seconds * 1000);
   }
   function backToCorner() {
     clearTimeout(walkTimer);
@@ -1220,8 +1223,7 @@ const Bot = (() => {
     { weight: 2, run: () => { play("look", 1700); speak("Alguém aí?"); } },
     { weight: 2, walks: true, run: () => {
       const edge = x > -range() / 2 ? -range() : 0;
-      const ms = walkTo(edge);
-      setTimeout(() => speak(edge ? "Fim da tela. Daqui não passo." : "De volta à base."), ms);
+      walkTo(edge, () => speak(edge ? "Fim da tela. Daqui não passo." : "De volta à base."));
     } },
   ];
   function rare() {
@@ -1231,7 +1233,7 @@ const Bot = (() => {
   }
 
   function tick() {
-    if (active() && !sleeping && say.hidden) {
+    if (active() && !sleeping && say.hidden && !box.classList.contains("walking")) {
       if (Math.random() < RARE_CHANCE) rare();
       else if (botMode === "walk" && !quiet() && range() > 40) {
         // Às vezes vai até a borda; senão, escolhe um ponto qualquer longe o bastante.
