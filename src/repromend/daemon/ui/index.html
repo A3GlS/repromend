@@ -23,7 +23,8 @@
          display: flex; flex-direction: column; height: 100vh; }
   header { display: flex; align-items: center; gap: 16px; padding: 12px 20px;
            border-bottom: 1px solid var(--line); background: var(--panel); }
-  header h1 { font-size: 16px; margin: 0; white-space: nowrap; }
+  header h1 { font-size: 16px; margin: 0; white-space: nowrap; letter-spacing: -.01em; }
+  header h1 span { color: var(--muted); font-weight: 400; }
   header .meta { color: var(--muted); font-size: 12px; display: flex; gap: 14px; flex-wrap: wrap; }
   .live { width: 8px; height: 8px; border-radius: 50%; background: var(--ok); display: inline-block; }
   .live.off { background: var(--bad); }
@@ -115,13 +116,15 @@
   .tile .v { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .tile .h { font-size: 12px; color: var(--muted); overflow: hidden; text-overflow: ellipsis;
              white-space: nowrap; }
-  .tile.link { cursor: pointer; } .tile.link:hover { background: var(--sel); }
+  .tile.link { cursor: pointer; transition: border-color .15s; }
+  .tile.link:hover { background: var(--sel); border-color: var(--accent); }
+  .tile.link:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
   .pulse { display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: var(--run);
            margin-right: 6px; animation: pulse 1.2s ease-in-out infinite; vertical-align: 1px; }
   @keyframes pulse { 50% { opacity: .25; } }
   @media (prefers-reduced-motion: reduce) { .pulse { animation: none; } }
 
-  main.hide, #connections.hide { display: none; }
+  main.hide { display: none; }
   .item.pinned .exc { color: var(--accent); }
   .feed { list-style: none; margin: 0; padding: 0; }
   .feed li { padding: 7px 0; border-bottom: 1px dashed var(--line); display: flex; gap: 10px;
@@ -130,19 +133,51 @@
   .feed a { color: var(--accent); cursor: pointer; }
 
   /* Conexões */
-  #connections { padding: 20px 24px 60px; overflow-y: auto; flex: 1; min-height: 0; }
-  #connections .intro { color: var(--muted); margin: 0 0 14px; max-width: 900px; }
-  #connections .intro code { overflow-wrap: anywhere; }
-  .conn-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(380px, 1fr)); gap: 14px; }
-  @media (max-width: 760px) { .conn-grid { grid-template-columns: minmax(0, 1fr); }
-                              #connections { padding: 14px 12px 40px; height: auto; } }
-  .conn h3 { margin: 0; font-size: 15px; display: flex; gap: 8px; align-items: center; }
-  .conn .sub { color: var(--muted); margin: 4px 0 12px; font-size: 13px; }
+  #connections { flex: 1; min-height: 0; }
+  #connections .intro { color: var(--muted); margin: 20px; }
+  #connections { padding: 0; display: grid; grid-template-columns: 250px minmax(0, 1fr); }
+  #connections.hide { display: none; }
+  .conn-nav { border-right: 1px solid var(--line); background: var(--panel); padding: 14px 10px;
+              display: flex; flex-direction: column; gap: 4px; overflow-y: auto; }
+  .conn-nav h2 { font-size: 11px; text-transform: uppercase; letter-spacing: .06em; color: var(--muted);
+                 margin: 2px 8px 8px; }
+  .conn-nav button { font: inherit; text-align: left; display: grid; grid-template-columns: 10px 1fr;
+                     column-gap: 10px; align-items: center; padding: 9px 10px; border-radius: 8px;
+                     border: 1px solid transparent; background: none; color: var(--ink); cursor: pointer; }
+  .conn-nav button:hover { background: var(--sel); }
+  .conn-nav button[aria-selected="true"] { background: var(--sel); border-color: var(--line); }
+  .conn-nav button:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+  .conn-nav .name { font-weight: 600; font-size: 13px; }
+  .conn-nav .state { grid-column: 2; font-size: 12px; color: var(--muted);
+                     overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .sdot { width: 9px; height: 9px; border-radius: 50%; background: var(--muted); grid-row: span 2; align-self: start;
+          margin-top: 5px; }
+  .sdot.ok { background: var(--ok); } .sdot.warn { background: var(--warn); } .sdot.bad { background: var(--bad); }
+  .conn-nav .note { margin: auto 8px 0; padding-top: 14px; font-size: 12px; color: var(--muted); }
+  .conn-nav .note code { overflow-wrap: anywhere; font-size: 11px; }
+  .conn-pane { overflow-y: auto; padding: 24px 28px 110px; min-width: 0; }
+  .conn-pane > .card { max-width: 760px; }
+  .conn-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; }
+  .pill { font-size: 12px; font-weight: 600; padding: 3px 10px; border-radius: 999px; white-space: nowrap;
+          border: 1px solid currentColor; }
+  .pill.ok { color: var(--ok); } .pill.warn { color: var(--warn); } .pill.bad { color: var(--bad); }
+  .conn h3 { margin: 0; font-size: 17px; display: flex; gap: 8px; align-items: center; }
+  .conn .sub { color: var(--muted); margin: 4px 0 16px; font-size: 13px; }
+  .conn .section { border-top: 1px solid var(--line); margin-top: 14px; padding-top: 14px; }
+  @media (max-width: 760px) {
+    #connections { grid-template-columns: minmax(0, 1fr); flex: none; }
+    .conn-nav { flex-direction: row; overflow-x: auto; border-right: 0; border-bottom: 1px solid var(--line);
+                padding: 8px; }
+    .conn-nav h2, .conn-nav .note, .conn-nav .state { display: none; }
+    .conn-nav button { white-space: nowrap; grid-template-columns: 10px auto; }
+    .sdot { grid-row: auto; margin-top: 0; }
+    .conn-pane { padding: 14px 12px 100px; }
+  }
   .field { margin-bottom: 10px; }
   .field label { display: flex; justify-content: space-between; gap: 8px; font-size: 12px;
                  color: var(--muted); margin-bottom: 3px; }
   .field input[type=text], .field input[type=password], .field select {
-    width: 100%; font: inherit; padding: 6px 8px; border: 1px solid var(--line); border-radius: 6px;
+    width: 100%; font: inherit; padding: 8px 10px; border: 1px solid var(--line); border-radius: 6px;
     background: var(--bg); color: var(--ink); }
   .field input:focus-visible, .field select:focus-visible, .actions button:focus-visible,
   .tabs button:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
@@ -150,7 +185,8 @@
   .src { font-size: 11px; } .src.painel { color: var(--accent); }
   .clear { background: none; border: 0; color: var(--bad); font-size: 11px; cursor: pointer; padding: 0; }
   .actions { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin-top: 4px; }
-  .actions button { font: inherit; font-size: 13px; padding: 6px 12px; border-radius: 6px; cursor: pointer;
+  .actions { margin-top: 14px; }
+  .actions button { font: inherit; font-size: 13px; padding: 7px 14px; border-radius: 6px; cursor: pointer;
                     border: 1px solid var(--accent); background: var(--accent); color: #fff; }
   .actions button.secondary { background: none; color: var(--accent); }
   .actions button:disabled { opacity: .6; cursor: default; }
@@ -183,7 +219,7 @@
 <body>
 <header>
   <span class="live" id="live" title="conexão com o daemon"></span>
-  <h1>ReproMend · painel</h1>
+  <h1>ReproMend <span>· painel</span></h1>
   <nav class="tabs" role="tablist" aria-label="Seções do painel">
     <button type="button" role="tab" id="tab-incidents" aria-selected="true">Incidentes</button>
     <button type="button" role="tab" id="tab-connections" aria-selected="false">Conexões</button>
@@ -556,23 +592,24 @@ function renderStatus(st) {
       : tile("bad", "Docker", "fora do ar", "sem Docker o agente não valida correções"),
     tile(c.llm.ready ? "ok" : "bad", "Modelo", c.llm.model || "—",
       c.llm.manual ? "modo manual (sem API)" : c.llm.ready ? "chave configurada" : "falta a chave: abra Conexões",
-      () => showView("connections")),
+      () => showView("connections", "llm")),
     tile(c.github.mode === "pr" ? "ok" : "warn", "Pull Requests",
       c.github.mode === "pr" ? c.github.repo : "só rascunho",
       c.github.mode === "pr" ? "abre PR no GitHub" : "configure o GitHub em Conexões",
-      () => showView("connections")),
+      () => showView("connections", "github")),
     tile(c.alerts.ready ? "ok" : "warn", "Alertas", c.alerts.ready ? "ligados" : "desligados",
-      c.alerts.ready ? "webhook configurado" : "sem webhook", () => showView("connections")),
+      c.alerts.ready ? "webhook configurado" : "sem webhook", () => showView("connections", "alerts")),
     tile(st.last_event_at ? "ok" : "warn", "Eventos da aplicação",
       st.last_event_at ? `último ${ago(st.now - st.last_event_at)}` : "nenhum ainda",
       `${st.events_24h} nas últimas 24 h · ${st.incidents.total} incidente(s)`,
-      () => showView("connections")),
+      () => showView("connections", "sdk")),
   ];
   const box = document.getElementById("status");
   box.replaceChildren(...tiles);
   const dot = document.getElementById("tab-connections");
   const missing = !c.llm.ready;
   dot.replaceChildren("Conexões", missing ? el("span", { class: "dot", title: "falta configurar" }) : null);
+  refreshConnNav();
 }
 
 async function loadStatus() {
@@ -610,8 +647,9 @@ function renderActivity() {
 
 let view = "incidents";
 
-function showView(name) {
+function showView(name, conn) {
   view = name;
+  if (conn) connTab = conn;
   document.getElementById("incidents").classList.toggle("hide", name !== "incidents");
   document.getElementById("connections").classList.toggle("hide", name !== "connections");
   document.getElementById("tab-incidents").setAttribute("aria-selected", String(name === "incidents"));
@@ -706,10 +744,16 @@ async function saveFields(changes, box) {
   }
 }
 
-function connCard(title, sub, names, testUrl, testLabel, extra) {
+function connHead(key, title) {
+  const [state, text] = connState(key);
+  return el("div", { class: "conn-head" }, el("h3", {}, title),
+    el("span", { class: `pill ${state}`, "data-pill": key }, text));
+}
+
+function connCard(key, title, sub, names, testUrl, testLabel, extra) {
   const box = el("div", { class: "result", role: "status" });
   const card = el("div", { class: "card conn" },
-    el("h3", {}, title), el("p", { class: "sub" }, sub),
+    connHead(key, title), el("p", { class: "sub" }, sub),
     names.map((n) => input(fields[n])), extra || null);
   const save = el("button", { type: "button" }, "Salvar");
   save.onclick = async () => { save.disabled = true; await saveFields(collect(card), box); save.disabled = false; };
@@ -754,7 +798,7 @@ function sdkCard() {
   ].join("\n");
   const block = (text) => el("div", {}, el("pre", {}, text), copyButton(text));
   return el("div", { class: "card conn" },
-    el("h3", {}, "Sua aplicação (SDK)"),
+    connHead("sdk", "Sua aplicação (SDK)"),
     el("p", { class: "sub" }, "A aplicação manda cada erro não tratado para este daemon."),
     el("div", { id: "sdk-live", class: "result" }),
     el("ol", { class: "steps-sdk" },
@@ -766,7 +810,7 @@ function sdkCard() {
       el("li", {}, "Defina o ambiente onde a aplicação roda:", block(env)),
       el("li", {}, "Confira, da máquina da aplicação, se ela alcança o daemon:",
         block(`Invoke-RestMethod ${health}`))),
-    input(fields.public_url),
+    el("div", { class: "section" }, input(fields.public_url)),
     el("p", { class: "sub" }, "Endereço público: use quando a aplicação estiver em outra máquina ou container. "
       + "Ele também vai no link dos alertas."),
     (() => {
@@ -794,6 +838,66 @@ function applySettings(data) {
   settingsFile = data.file;
 }
 
+// Cada conector tem a sua tela; a lista à esquerda mostra a situação de todos.
+const CONNECTORS = [
+  { key: "llm", name: "Modelo (LLM)" },
+  { key: "sdk", name: "Sua aplicação (SDK)" },
+  { key: "github", name: "GitHub" },
+  { key: "alerts", name: "Alertas" },
+];
+let connTab = "llm";
+
+function connState(key) {
+  const st = lastStatus;
+  if (!st) return ["", "…"];
+  const c = st.connections;
+  if (key === "llm") return c.llm.ready ? ["ok", c.llm.manual ? "modo manual" : "pronto"] : ["bad", "falta a chave"];
+  if (key === "github") return c.github.mode === "pr" ? ["ok", "abre PR"] : ["warn", "só rascunho"];
+  if (key === "alerts") return c.alerts.ready ? ["ok", "ligados"] : ["warn", "desligados"];
+  return st.last_event_at ? ["ok", `último evento ${ago(st.now - st.last_event_at)}`] : ["warn", "sem eventos ainda"];
+}
+
+function refreshConnNav() {
+  for (const { key } of CONNECTORS) {
+    const [state, text] = connState(key);
+    const btn = document.querySelector(`.conn-nav [data-conn="${key}"]`);
+    if (btn) {
+      btn.querySelector(".sdot").className = `sdot ${state}`;
+      btn.querySelector(".state").textContent = text;
+    }
+    const pill = document.querySelector(`[data-pill="${key}"]`);
+    if (pill) { pill.className = `pill ${state}`; pill.textContent = text; }
+  }
+  refreshSdkLive();
+}
+
+function connPane(key) {
+  if (key === "llm") return connCard("llm", "Modelo (LLM)", "Quem escreve o teste de reprodução e a correção. "
+    + "Use o formato do LiteLLM (provedor/modelo). Sem API, use manual/piloto.",
+    ["llm_model", "llm_api_key", "llm_api_base"], "/api/connections/llm/test", "Testar o modelo");
+  if (key === "github") return connCard("github", "GitHub (Pull Requests)", "Para abrir o PR da correção. "
+    + "O token precisa de permissão de escrita em conteúdo e pull requests no repositório.",
+    ["github_token", "github_repo", "github_base_branch", "pr_dry_run"],
+    "/api/connections/github/test", "Testar o acesso");
+  if (key === "alerts") return connCard("alerts", "Alertas (webhook)",
+    "Avisa quando um incidente termina ou vem de um serviço externo.",
+    ["alert_webhook_url", "alert_token", "alert_detail"], "/api/connections/alerts/test", "Enviar alerta de teste");
+  return sdkCard();
+}
+
+function selectConn(key) {
+  connTab = key;
+  for (const btn of document.querySelectorAll(".conn-nav [data-conn]")) {
+    btn.setAttribute("aria-selected", String(btn.dataset.conn === key));
+  }
+  const pane = document.getElementById("conn-pane");
+  if (pane) {
+    pane.replaceChildren(connPane(key));
+    pane.scrollTop = 0;
+  }
+  refreshConnNav();
+}
+
 async function loadConnections() {
   const root = document.getElementById("connections");
   try {
@@ -803,27 +907,28 @@ async function loadConnections() {
     root.replaceChildren(el("p", { class: "intro bad" }, `Não deu para ler as configurações: ${err.message}`));
     return;
   }
+  const nav = el("nav", { class: "conn-nav", role: "tablist", "aria-label": "Conectores",
+                          "aria-orientation": "vertical" },
+    el("h2", {}, "Conectores"),
+    CONNECTORS.map(({ key, name }) => el("button", {
+      type: "button", role: "tab", "data-conn": key, "aria-controls": "conn-pane",
+      "aria-selected": String(key === connTab), onclick: () => selectConn(key),
+      onkeydown: (ev) => {
+        if (ev.key !== "ArrowDown" && ev.key !== "ArrowUp") return;
+        ev.preventDefault();
+        const i = CONNECTORS.findIndex((c) => c.key === connTab);
+        const next = CONNECTORS[(i + (ev.key === "ArrowDown" ? 1 : CONNECTORS.length - 1)) % CONNECTORS.length].key;
+        selectConn(next);
+        document.querySelector(`.conn-nav [data-conn="${next}"]`).focus();
+      },
+    }, el("span", { class: "sdot", "aria-hidden": "true" }), el("span", { class: "name" }, name),
+       el("span", { class: "state" }))),
+    el("p", { class: "note" }, "O que você salva aqui vale mais que as variáveis de ambiente e fica em ",
+      el("code", {}, settingsFile), ", fora do Git. As chaves nunca voltam para o navegador: "
+      + "o painel mostra só os 4 últimos caracteres."));
   const datalist = el("datalist", { id: "model-list" }, MODEL_SUGGESTIONS.map((m) => el("option", { value: m })));
-  root.replaceChildren(
-    el("p", { class: "intro" },
-      "Configure aqui o que o ReproMend usa. O que você salva vale mais que as variáveis de ambiente "
-      + "e fica em ", el("code", {}, settingsFile), ", na pasta de estado do daemon (fora do Git). "
-      + "As chaves nunca voltam para o navegador: o painel mostra só os 4 últimos caracteres."),
-    datalist,
-    el("div", { class: "conn-grid" },
-      connCard("Modelo (LLM)", "Quem escreve o teste de reprodução e a correção. Use o formato do LiteLLM "
-        + "(provedor/modelo). Sem API, use manual/piloto.",
-        ["llm_model", "llm_api_key", "llm_api_base"], "/api/connections/llm/test", "Testar o modelo"),
-      sdkCard(),
-      connCard("GitHub (Pull Requests)", "Para abrir o PR da correção. O token precisa de permissão de "
-        + "escrita em conteúdo e pull requests no repositório.",
-        ["github_token", "github_repo", "github_base_branch", "pr_dry_run"],
-        "/api/connections/github/test", "Testar o acesso"),
-      connCard("Alertas (webhook)", "Avisa quando um incidente termina ou vem de um serviço externo.",
-        ["alert_webhook_url", "alert_token", "alert_detail"],
-        "/api/connections/alerts/test", "Enviar alerta de teste"),
-    ));
-  refreshSdkLive();
+  root.replaceChildren(nav, el("section", { id: "conn-pane", class: "conn-pane", role: "tabpanel" }), datalist);
+  selectConn(connTab);
 }
 
 // ---------- Mascote ----------
