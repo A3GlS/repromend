@@ -26,6 +26,12 @@
   header h1 { font-size: 16px; margin: 0; white-space: nowrap; letter-spacing: -.01em; }
   header h1 span { color: var(--muted); font-weight: 400; }
   header .meta { color: var(--muted); font-size: 12px; display: flex; gap: 14px; flex-wrap: wrap; }
+  .bot-pref { margin-left: auto; font-size: 12px; color: var(--muted); display: flex; gap: 6px;
+              align-items: center; white-space: nowrap; }
+  .bot-pref select { font: inherit; padding: 3px 6px; border: 1px solid var(--line); border-radius: 6px;
+                     background: var(--bg); color: var(--ink); }
+  .bot-pref select:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+  #mascot[hidden] { display: none; }
   .live { width: 8px; height: 8px; border-radius: 50%; background: var(--ok); display: inline-block; }
   .live.off { background: var(--bad); }
   #auth { padding: 12px 20px; border-bottom: 1px solid var(--line); background: var(--panel);
@@ -235,6 +241,13 @@
     <button type="button" role="tab" id="tab-connections" aria-selected="false">Conexões</button>
   </nav>
   <div class="meta" id="meta"></div>
+  <label class="bot-pref">Robô
+    <select id="bot-mode">
+      <option value="walk">andando pela tela</option>
+      <option value="corner">só no canto</option>
+      <option value="off">desligado</option>
+    </select>
+  </label>
 </header>
 <form id="auth" hidden></form>
 <section id="status" aria-label="Situação do daemon" aria-live="polite"></section>
@@ -1079,12 +1092,11 @@ const IDLE_MAX_MS = 8 * 60 * 1000;
   }
   function idleTalk() {
     const wait = IDLE_MIN_MS + Math.random() * (IDLE_MAX_MS - IDLE_MIN_MS);
-    setTimeout(() => { if (!document.hidden && say.hidden) speak(); idleTalk(); }, wait);
+    setTimeout(() => { if (!document.hidden && say.hidden && botMode !== "off") speak(); idleTalk(); }, wait);
   }
 
   bot.onclick = () => { if (say.hidden) speak(); else { clearTimeout(timer); hide(); } };
   idleTalk();
-  patrol();
 })();
 
 // Patrulha: de tempos em tempos o robô anda pelo rodapé, até metade da tela, e para.
@@ -1092,13 +1104,39 @@ const PATROL_MIN_MS = 15 * 1000;
 const PATROL_MAX_MS = 40 * 1000;
 const WALK_PX_PER_S = 45;
 
+// Preferência do robô, guardada só neste navegador: andando, só no canto (balança) ou desligado.
+const BOT_MODES = ["walk", "corner", "off"];
+let botMode = BOT_MODES.includes(localStorage.getItem("repromend.bot"))
+  ? localStorage.getItem("repromend.bot") : "walk";
+let backToCorner = () => {};
+
+function applyBotMode(mode) {
+  botMode = mode;
+  localStorage.setItem("repromend.bot", mode);
+  document.getElementById("bot-mode").value = mode;
+  const box = document.getElementById("mascot");
+  box.hidden = mode === "off";
+  if (mode !== "walk") backToCorner();
+}
+
 function patrol() {
   const box = document.getElementById("mascot");
   let x = 0;
   const range = () => Math.max(0, Math.min(innerWidth * 0.5, innerWidth - 340));
+  backToCorner = () => {
+    if (!x) return;
+    const seconds = Math.abs(x) / WALK_PX_PER_S;
+    const visible = !box.hidden;
+    box.classList.toggle("facing-right", visible);
+    box.classList.toggle("walking", visible);
+    box.style.transitionDuration = visible ? `${seconds}s` : "0s";
+    box.style.transform = "translateX(0px)";
+    x = 0;
+    setTimeout(() => box.classList.remove("walking"), visible ? seconds * 1000 : 0);
+  };
   function step() {
     const quiet = matchMedia("(prefers-reduced-motion: reduce)").matches;
-    if (!document.hidden && !quiet && range() > 40) {
+    if (botMode === "walk" && !document.hidden && !quiet && range() > 40) {
       let target = -Math.random() * range();
       if (Math.abs(target - x) < 40) target = x > -range() / 2 ? -range() : 0;
       const seconds = Math.abs(target - x) / WALK_PX_PER_S;
@@ -1116,6 +1154,10 @@ function patrol() {
   });
   setTimeout(step, 4000);
 }
+
+patrol();
+document.getElementById("bot-mode").onchange = (ev) => applyBotMode(ev.target.value);
+applyBotMode(botMode);
 
 loadInfo();
 refresh();
