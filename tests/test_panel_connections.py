@@ -215,3 +215,10 @@ def test_heal_and_pr_use_the_panel_settings(
     assert made[0]["token"] == "tok-painel-123"
     assert made[0]["repo_full_name"] == "dono/app"
     assert made[0]["dry_run"] is True
+
+
+def test_sdk_install_command_points_to_the_source_folder(client: TestClient) -> None:
+    command = client.get("/api/connections/sdk").json()["install_command"]
+    root = Path(api.__file__).resolve().parents[3]
+    assert command == f'pip install "{root}[sdk]"'
+    assert (root / "pyproject.toml").is_file()

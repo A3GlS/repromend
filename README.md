@@ -120,6 +120,12 @@ O que você salva em Conexões vale mais que as variáveis de ambiente. Fica em 
 
 ### 4. Plugue o SDK na aplicação (FastAPI/ASGI)
 
+O pacote ainda não está no PyPI. Instale o SDK a partir da pasta do ReproMend, no mesmo ambiente Python que roda a aplicação:
+
+```powershell
+pip install "C:\caminho\do\repromend[sdk]"
+```
+
 ```python
 from fastapi import FastAPI
 from repromend.sdk.middleware import ReproMendMiddleware

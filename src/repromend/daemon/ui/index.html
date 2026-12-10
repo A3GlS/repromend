@@ -731,7 +731,10 @@ function sdkCard() {
     el("p", { class: "sub" }, "A aplicação manda cada erro não tratado para este daemon."),
     el("div", { id: "sdk-live", class: "result" }),
     el("ol", { class: "steps-sdk" },
-      el("li", {}, "Instale na aplicação: ", block('pip install "repromend[sdk]"')),
+      el("li", {}, "Instale no ambiente Python que roda a aplicação (o mesmo do uvicorn dela). "
+        + "O pacote não está no PyPI: ele vem da pasta do ReproMend.",
+        sdkInfo && sdkInfo.install_command ? block(sdkInfo.install_command)
+          : block('pip install "<pasta do ReproMend>[sdk]"')),
       el("li", {}, "Ligue o middleware (FastAPI/ASGI):", block(code)),
       el("li", {}, "Defina o ambiente onde a aplicação roda:", block(env)),
       el("li", {}, "Confira, da máquina da aplicação, se ela alcança o daemon:",

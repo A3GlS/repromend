@@ -592,12 +592,22 @@ def api_test_alerts() -> dict[str, Any]:
     return {"ok": ok, "message": _scrub(f"Alerta de teste: {detail}")}
 
 
+def sdk_install_command() -> str | None:
+    """Comando para instalar o SDK na aplicação: o pacote não está no PyPI, então vem da
+    pasta do código-fonte deste ReproMend (a do pyproject.toml), quando ela existe."""
+    root = Path(__file__).resolve().parents[3]
+    if (root / "pyproject.toml").is_file() and (root / "src" / "repromend").is_dir():
+        return f'pip install "{root}[sdk]"'
+    return None
+
+
 @app.get("/api/connections/sdk", dependencies=PROTECTED)
 def api_sdk_info(request: Request) -> dict[str, Any]:
     public = (settings.get("public_url") or "").rstrip("/")
     base = public or str(request.base_url).rstrip("/")
     last_event, events_24h = _last_event()
     return {
+        "install_command": sdk_install_command(),
         "events_url": f"{base}/events",
         "health_url": f"{base}/health",
         "token_required": configured_token() is not None,
