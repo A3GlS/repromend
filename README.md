@@ -156,6 +156,8 @@ repromend alert-test
 repromend replay .repromend\events\<id>.json   # reexecuta um incidente salvo (respeita a triagem; --skip-triage ignora)
 ```
 
+Rodar o mesmo incidente de novo com PR real não falha mais por "branch já existe": se o PR dele ainda está aberto, recebe os commits novos. Se foi fechado ou mergeado, sai um PR novo numa branch com sufixo (`-2`, `-3`...).
+
 Todas as variáveis estão em [`.env.example`](.env.example).
 
 ---
@@ -166,6 +168,9 @@ Todas as variáveis estão em [`.env.example`](.env.example).
 - O código do módulo afetado vai para o modelo que você configurar. Se o código não pode sair da sua rede, use um modelo local (Ollama) ou o modo manual.
 - Nenhuma correção é aplicada sozinha: tudo chega como Pull Request para revisão humana.
 - URLs nas mensagens de erro saem do SDK sem query string nem usuário e senha (onde costumam ficar chaves de API). Os alertas levam a mensagem do erro e o local, nunca o corpo da requisição.
+- Os dados do erro vêm de quem usou a aplicação e podem tentar manipular o modelo. Eles chegam ao prompt marcados como dado externo (com marcadores que o atacante não consegue adivinhar), sem cabeçalhos e com o corpo cortado. Texto com cara de instrução vira um aviso no PR, pedindo revisão redobrada. No PR, o que veio do erro ou do modelo não vira link, imagem nem menção.
+- Antes de sair no alerta, e-mail, CPF, CNPJ, cartão, telefone e IP viram marcadores (`[email]`, `[cpf]`...). `REPROMEND_ALERT_DETAIL=minimal` tira a mensagem do erro do alerta; `full` desliga o mascaramento.
+- Na sandbox, nada roda como root: a aplicação usa o seu usuário, e o Postgres, o usuário `postgres`. Os dois containers rodam sem capabilities e com `no-new-privileges`.
 
 Mais detalhes e como reportar falhas em [SECURITY.md](SECURITY.md).
 
@@ -173,7 +178,9 @@ Mais detalhes e como reportar falhas em [SECURITY.md](SECURITY.md).
 
 - Só Python, com aplicações ASGI (FastAPI/Starlette) e testes em `pytest`.
 - O contexto enviado ao modelo é lido da cópia de trabalho do repositório, não do `commit_sha` do incidente; a sandbox, sim, roda no commit do incidente.
-- Os ciclos de correção rodam um de cada vez (`REPROMEND_MAX_CONCURRENT_JOBS`, padrão 1), na memória do próprio daemon: sem fila externa, quem está na fila se perde se o daemon reiniciar.
+- Os ciclos de correção rodam um de cada vez (`REPROMEND_MAX_CONCURRENT_JOBS`, padrão 1), sem fila externa. Se o daemon reiniciar, ele retoma do começo os incidentes que ficaram sem desfecho (`REPROMEND_RESUME_ON_START`). Um ciclo interrompido no meio pode, então, chamar o modelo de novo.
+- A proteção contra *prompt injection* reduz o risco, mas não o elimina: um patch influenciado por dados da requisição só é barrado na revisão humana do PR.
+- O mascaramento de dados pessoais reconhece formatos comuns (principalmente brasileiros). Nomes e endereços passam: para não arriscar, use `REPROMEND_ALERT_DETAIL=minimal`.
 
 ---
 

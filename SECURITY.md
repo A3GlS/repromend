@@ -10,7 +10,10 @@ O **ReproMend** interage com stack traces de runtime, código-fonte e automaçã
   - O token viaja em texto puro no HTTP: fora da máquina, use uma rede interna (como a do Compose) ou HTTPS no proxy.
 - **Sanitização na borda (SDK):** `repromend.sdk.sanitizer` redige recursivamente chaves sensíveis (`password`, `token`, `authorization`, `cpf`, `cnpj`, `api_key`, etc.) antes do payload sair da aplicação alvo.
 - **Montagem somente leitura:** O repositório alvo é montado como `:ro` no daemon; toda modificação ocorre em um clone temporário descartável.
-- **Isolamento de rede da sandbox:** Containers de validação sobem em rede Docker efêmera `internal=True` (sem saída para a internet), com `cap_drop=["ALL"]`, `pids_limit=128` e limites de CPU/RAM.
+- **Isolamento de rede da sandbox:** Containers de validação sobem em rede Docker efêmera `internal=True` (sem saída para a internet), com `cap_drop=["ALL"]`, `no-new-privileges`, `pids_limit` e limites de CPU/RAM.
+  - Nada roda como root: a aplicação usa o usuário do host (no Linux), e o Postgres, o usuário `postgres` da imagem.
+- **Dados de fora no prompt:** o evento e a saída da sandbox vão ao modelo marcados como dado externo, com um nonce por ciclo. Cabeçalhos ficam de fora, e o corpo vai cortado. Texto com cara de instrução gera aviso no PR. Título e corpo do PR não renderizam link, imagem, HTML nem menção vindos do erro ou do modelo.
+- **Alertas:** e-mail, CPF, CNPJ, cartão, telefone e IP são mascarados antes do webhook (`REPROMEND_ALERT_DETAIL`: `masked`, `minimal` ou `full`).
 - **Guardrails de escrita:** O orquestrador rejeita modificações fora de `owner_paths`, caminhos com *path traversal* (`..`) ou acima de `max_files_modified`.
 - **Human-in-the-Loop:** `auto_merge` é `false` por padrão; toda correção passa por revisão humana em Pull Request.
 

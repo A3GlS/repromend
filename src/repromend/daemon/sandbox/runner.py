@@ -38,6 +38,25 @@ def container_user() -> str | None:
     return f"{getuid()}:{getgid()}"
 
 
+# Marca tudo o que a sandbox cria: se o daemon morrer no meio de um ciclo, o próximo início
+# remove o que sobrou (remove_orphans) sem tocar em containers de outros projetos.
+SANDBOX_LABEL = "repromend.sandbox"
+SANDBOX_LABELS = {SANDBOX_LABEL: "1"}
+
+
+def remove_orphans(client: docker.DockerClient | None = None) -> int:
+    """Remove containers e redes da sandbox que sobraram de um daemon interrompido."""
+    client = client or docker.from_env()
+    removed = 0
+    for container in client.containers.list(all=True, filters={"label": SANDBOX_LABEL}):
+        container.remove(force=True, v=True)
+        removed += 1
+    for network in client.networks.list(filters={"label": SANDBOX_LABEL}):
+        network.remove()
+        removed += 1
+    return removed
+
+
 class SandboxRunner:
     def __init__(self, repo_path: str | Path) -> None:
         self.repo_path = Path(repo_path).resolve()
@@ -70,6 +89,7 @@ class SandboxRunner:
                 name=f"cg-net-{run_id}",
                 driver="bridge",
                 internal=not sandbox_cfg.network_access,
+                labels=SANDBOX_LABELS,
             )
 
             env_vars: dict[str, str] = {"PYTHONUNBUFFERED": "1"}
@@ -93,6 +113,7 @@ class SandboxRunner:
                 command="sleep infinity",
                 detach=True,
                 name=f"cg-app-{run_id}",
+                labels=SANDBOX_LABELS,
                 network=network.name,
                 working_dir="/workspace",
                 volumes={str(workspace): {"bind": "/workspace", "mode": "rw"}},
@@ -187,18 +208,32 @@ class SandboxRunner:
         network_name: str,
         pg: PostgresServiceConfig,
     ) -> Container:
-        tmpfs_cfg = {"/var/lib/postgresql/data": f"rw,size={pg.tmpfs_size}"} if pg.tmpfs else None
+        # Sem root: a imagem oficial aceita rodar direto como "postgres" (o entrypoint pula o
+        # chown e o gosu), então dá para tirar todas as capabilities. O tmpfs nasce do root;
+        # com mode=1777 o postgres cria PGDATA numa subpasta, já com dono e 0700.
+        environment = {
+            "POSTGRES_DB": pg.db,
+            "POSTGRES_USER": pg.user,
+            "POSTGRES_PASSWORD": pg.password,
+        }
+        tmpfs_cfg = None
+        if pg.tmpfs:
+            tmpfs_cfg = {
+                "/var/lib/postgresql/data": f"rw,noexec,nosuid,mode=1777,size={pg.tmpfs_size}"
+            }
+            environment["PGDATA"] = "/var/lib/postgresql/data/pgdata"
         return self.client.containers.run(
             image=pg.image,
             detach=True,
             name=name,
             network=network_name,
-            environment={
-                "POSTGRES_DB": pg.db,
-                "POSTGRES_USER": pg.user,
-                "POSTGRES_PASSWORD": pg.password,
-            },
+            environment=environment,
             tmpfs=tmpfs_cfg,
+            labels=SANDBOX_LABELS,
+            user="postgres",
+            cap_drop=["ALL"],
+            security_opt=["no-new-privileges:true"],
+            pids_limit=256,
             mem_limit="512m",
         )
 
@@ -211,7 +246,11 @@ class SandboxRunner:
     ) -> None:
         deadline = time.monotonic() + timeout
         while time.monotonic() < deadline:
-            exit_code, _ = pg_container.exec_run(f"pg_isready -U {user} -d {db}")
+            # Por TCP: durante a inicialização o entrypoint sobe um servidor temporário só no
+            # socket Unix e depois o desliga; pelo socket, o pg_isready dizia "pronto" cedo.
+            exit_code, _ = pg_container.exec_run(
+                ["pg_isready", "-h", "127.0.0.1", "-U", user, "-d", db]
+            )
             if exit_code == 0:
                 return
             time.sleep(0.3)

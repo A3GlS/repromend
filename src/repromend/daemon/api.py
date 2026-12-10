@@ -4,6 +4,8 @@
 import logging
 import os
 import threading
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Any
 
@@ -14,7 +16,7 @@ from repromend.daemon.alerts import build_alert, notify
 from repromend.daemon.auth import configured_token, require_access, token_problem
 from repromend.daemon.cooldown import CooldownStore
 from repromend.daemon.orchestrator.loop import HealingOrchestrator, HealingOutcome
-from repromend.daemon.sandbox.runner import SandboxRunner
+from repromend.daemon.sandbox.runner import SandboxRunner, remove_orphans
 from repromend.daemon.scope.ast_mapper import build_scope_context, match_agent_for_file
 from repromend.daemon.storage import EventStore, is_safe_event_id
 from repromend.daemon.triage import external_fingerprint, triage_event
@@ -37,7 +39,18 @@ if _TOKEN_PROBLEM:
 # Recebem eventos (custam LLM e containers) ou expõem código e stack traces.
 PROTECTED = [Depends(require_access)]
 
-app = FastAPI(title="ReproMend Daemon", version="0.2.0")
+# Retomar no início os incidentes que um reinício deixou pela metade (a fila é em memória).
+RESUME_ON_START = os.getenv("REPROMEND_RESUME_ON_START", "true").lower() != "false"
+
+
+@asynccontextmanager
+async def lifespan(_: FastAPI) -> AsyncIterator[None]:
+    if RESUME_ON_START:
+        threading.Thread(target=resume_pending_jobs, name="repromend-resume", daemon=True).start()
+    yield
+
+
+app = FastAPI(title="ReproMend Daemon", version="0.2.0", lifespan=lifespan)
 cooldown_store = CooldownStore(STATE_DIR / "state.db")
 event_store = EventStore(STATE_DIR)
 
@@ -96,6 +109,44 @@ def _run_external_job(event: ErrorEvent, diagnosis: ExternalDiagnosis, agent: st
         "Incidente %s é externo (%s): %s", event.event_id, diagnosis.service, diagnosis.rule
     )
     notify(build_alert(event, "external", agent_name=agent, diagnosis=diagnosis), progress)
+
+
+def resume_pending_jobs() -> list[str]:
+    """Reprocessa, em ordem de chegada, os incidentes sem desfecho de antes do reinício."""
+    pending = event_store.pending_event_ids()
+    if not pending:
+        return []
+    try:
+        removed = remove_orphans()
+        if removed:
+            logger.info("Removidos %s containers/redes da sandbox de antes do reinício", removed)
+    except Exception:
+        logger.warning("Não deu para limpar a sandbox de antes do reinício", exc_info=True)
+    logger.info("Retomando %s incidente(s) de antes do reinício", len(pending))
+    for event_id in pending:
+        event_store.append_progress(event_id, "resumed", {"reason": "daemon reiniciado"})
+        try:
+            event = event_store.load_event(event_id)
+        except Exception as exc:
+            event_store.append_progress(event_id, "error", {"message": f"evento ilegível: {exc}"})
+            continue
+        _dispatch(event)
+    return pending
+
+
+def _dispatch(event: ErrorEvent) -> None:
+    """Roda o ciclo de um evento já aceito (cooldown já passou): externo ou correção."""
+    try:
+        config = load_scope_config(SCOPE_FILE)
+        diagnosis = triage_event(event, config)
+        agent = match_agent_for_file(event.culprit_file, config)
+    except Exception as exc:
+        event_store.append_progress(event.event_id, "error", {"message": f"{exc}"})
+        return
+    if diagnosis is not None:
+        _run_external_job(event, diagnosis, agent.name if agent else None)
+    else:
+        _run_healing_job(event)
 
 
 def _heal(event: ErrorEvent, progress: Any) -> None:

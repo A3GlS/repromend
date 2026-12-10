@@ -120,6 +120,7 @@ const STEP = {
   repro_failed: "Bug não reproduzido", patch_proposed: "Correção proposta",
   guardrail_blocked: "Guardrail bloqueou", pr: "Pull Request", error: "Erro no ciclo",
   triage: "Problema externo", alert: "Alerta", queued: "Na fila",
+  resumed: "Retomado", suspicious_input: "Texto suspeito",
 };
 
 // ?incident=<id> abre direto um incidente (é o link que vai no alerta).
@@ -281,6 +282,8 @@ function describe(entry) {
     case "pr": return entry.message;
     case "error": return entry.message;
     case "queued": return `esperando: ${entry.running} ciclo(s) em andamento`;
+    case "resumed": return `${entry.reason}: o ciclo recomeça do início`;
+    case "suspicious_input": return `o erro traz texto com cara de instrução (${entry.hints.join(", ")}); revise o patch com atenção`;
     case "triage": return `${entry.service}: ${entry.diagnosis}`;
     case "alert": return `${entry.sent ? "enviado" : "não enviado"} (${entry.kind}): ${entry.message}`;
     default: return "";

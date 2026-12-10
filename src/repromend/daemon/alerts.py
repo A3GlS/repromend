@@ -8,6 +8,11 @@ sistema seu, que podem repassar para WhatsApp, Telegram, e-mail...). Com
 `REPROMEND_ALERT_TOKEN`, o pedido leva `Authorization: Bearer <token>` para o receptor
 conferir a origem. O campo `text` já vem pronto para ser enviado como mensagem.
 
+O alerta sai da sua infraestrutura (e muitas vezes vai parar num chat), então a mensagem
+do erro, o caminho da requisição e a causa escrita pelo modelo passam por
+`mask_personal_data` (e-mail, CPF, CNPJ, cartão, telefone, IP). `REPROMEND_ALERT_DETAIL`:
+`masked` (padrão), `minimal` (sem mensagem nem causa, só tipo e local) ou `full`.
+
 Falha no envio nunca derruba o ciclo: vira um passo "alert" na linha do tempo.
 """
 
@@ -18,15 +23,17 @@ import httpx
 
 from repromend.daemon.orchestrator.loop import HealingOutcome
 from repromend.schemas.events import ErrorEvent, ExternalDiagnosis
-from repromend.sdk.sanitizer import strip_url_secrets
+from repromend.sdk.sanitizer import mask_personal_data, strip_url_secrets
 
 ALERT_URL_ENV = "REPROMEND_ALERT_WEBHOOK_URL"
 ALERT_TOKEN_ENV = "REPROMEND_ALERT_TOKEN"
 PUBLIC_URL_ENV = "REPROMEND_PUBLIC_URL"
+ALERT_DETAIL_ENV = "REPROMEND_ALERT_DETAIL"
 ALERT_TIMEOUT_SECONDS = 5.0
 MAX_MESSAGE_CHARS = 500
 
 AlertKind = Literal["external", "fixed", "not_fixed", "error"]
+AlertDetail = Literal["masked", "minimal", "full"]
 
 NOT_FIXED_REASONS = {
     "repro_failed": (
@@ -44,6 +51,19 @@ def webhook_url() -> str | None:
     return url if url.startswith(("http://", "https://")) else None
 
 
+def alert_detail() -> AlertDetail:
+    value = (os.getenv(ALERT_DETAIL_ENV) or "masked").strip().lower()
+    return value if value in ("minimal", "full") else "masked"  # type: ignore[return-value]
+
+
+def _outgoing(text: str | None, detail: AlertDetail) -> str | None:
+    """Texto que sai no alerta: sem segredo de URL e, salvo `full`, sem dado pessoal."""
+    if text is None or detail == "minimal":
+        return None
+    text = strip_url_secrets(text)
+    return text if detail == "full" else mask_personal_data(text)
+
+
 def panel_link(event_id: str) -> str | None:
     base = (os.getenv(PUBLIC_URL_ENV) or "").strip().rstrip("/")
     return f"{base}/ui?incident={event_id}" if base else None
@@ -58,11 +78,18 @@ def build_alert(
     outcome: HealingOutcome | None = None,
     pr_url: str | None = None,
     error: str | None = None,
+    detail: AlertDetail | None = None,
 ) -> dict[str, Any]:
-    message = strip_url_secrets(event.exception_message)[:MAX_MESSAGE_CHARS]
+    detail = detail or alert_detail()
+    message = _outgoing(event.exception_message[:MAX_MESSAGE_CHARS], detail)
     where = f"{event.culprit_file}:{event.culprit_function}"
-    request = f"{event.request.method} {event.request.path}" if event.request else None
-    error_line = f"{event.exception_type}: {message}"
+    request = None
+    if event.request is not None:
+        path = _outgoing(event.request.path, "masked" if detail == "minimal" else detail)
+        request = f"{event.request.method} {path}"
+    error_line = f"{event.exception_type}: {message}" if message else event.exception_type
+    root_cause = _outgoing(outcome.root_cause, detail) if outcome is not None else None
+    error = _outgoing(error, "masked" if detail == "minimal" else detail)
     action: str | None = None
 
     if kind == "external" and diagnosis is not None:
@@ -78,8 +105,8 @@ def build_alert(
         severity = "info"
         title = f"Correção pronta: {event.exception_type} em {event.culprit_function}"
         lines = [f"✅ {title}"]
-        if outcome is not None and outcome.root_cause:
-            lines.append(f"Causa: {outcome.root_cause}")
+        if root_cause:
+            lines.append(f"Causa: {root_cause}")
         if pr_url:
             lines.append(f"Pull Request para revisão: {pr_url}")
             action = "Revisar e aprovar o Pull Request."
@@ -130,7 +157,7 @@ def build_alert(
             {
                 "status": outcome.status,
                 "iterations": outcome.iterations_used,
-                "root_cause": outcome.root_cause,
+                "root_cause": root_cause,
             }
             if outcome is not None
             else None

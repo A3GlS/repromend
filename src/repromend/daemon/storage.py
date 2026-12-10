@@ -103,6 +103,23 @@ class EventStore:
                 continue
         return entries
 
+    def pending_event_ids(self) -> list[str]:
+        """Incidentes aceitos que não terminaram (sem desfecho nem erro), por ordem de chegada.
+
+        A fila de ciclos vive na memória do daemon: depois de um reinício, são estes que
+        ficaram pela metade ou nem começaram.
+        """
+        pending: list[tuple[float, str]] = []
+        for path in self.events_dir.glob("*.json"):
+            event_id = path.stem
+            if (self.outcomes_dir / f"{event_id}.json").is_file():
+                continue
+            progress = self.read_progress(event_id)
+            if progress and progress[-1].get("step") == "error":
+                continue
+            pending.append((path.stat().st_mtime, event_id))
+        return [event_id for _, event_id in sorted(pending)]
+
     def _read_json(self, path: Path) -> dict[str, Any] | None:
         try:
             loaded = json.loads(path.read_text(encoding="utf-8"))

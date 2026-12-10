@@ -38,6 +38,26 @@ class ManualLLMExchange:
         self.exchange_dir = exchange_dir
         self.timeout_seconds = timeout_seconds
         self.poll_seconds = poll_seconds
+        self._close_stale_prompts()
+
+    def _close_stale_prompts(self) -> None:
+        """Pedidos sem resposta de um ciclo anterior (daemon reiniciado no meio).
+
+        O ciclo retomado recomeça e numera pedidos novos; uma resposta gravada no pedido
+        antigo seria ignorada. O aviso aparece no painel, junto do pedido.
+        """
+        if not self.exchange_dir.is_dir():
+            return
+        for prompt in self.exchange_dir.glob("*.prompt.md"):
+            stem = prompt.name.removesuffix(".prompt.md")
+            response = self.exchange_dir / f"{stem}.response.json"
+            error = self.exchange_dir / f"{stem}.error.txt"
+            if not response.exists() and not error.exists():
+                error.write_text(
+                    "Este pedido ficou sem resposta: o ciclo foi interrompido (daemon "
+                    "reiniciado) e recomeçou. Responda o pedido mais novo.",
+                    encoding="utf-8",
+                )
 
     def ask(self, system: str, prompt: str, schema: type[SchemaT]) -> SchemaT:
         self.exchange_dir.mkdir(parents=True, exist_ok=True)

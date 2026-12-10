@@ -4,11 +4,14 @@
 """Integração VCS com PyGithub para abertura de Pull Requests auditáveis."""
 
 import os
+import re
 from pathlib import Path
+from typing import Any
 
 from pydantic import BaseModel
 
 from repromend.daemon.orchestrator.loop import HealingOutcome
+from repromend.daemon.orchestrator.untrusted import md_code, md_text
 from repromend.daemon.scope.ast_mapper import normalize_repo_path
 from repromend.schemas.config import AgentScopeConfig, SandboxConfig
 from repromend.schemas.events import ErrorEvent
@@ -22,6 +25,8 @@ class PRResult(BaseModel):
     pr_number: int | None = None
     draft_path: str | None = None
     message: str
+    # True quando o PR já existia (o mesmo incidente rodou de novo) e só foi atualizado.
+    reused: bool = False
 
 
 def build_branch_name(agent_name: str, event: ErrorEvent) -> str:
@@ -29,8 +34,14 @@ def build_branch_name(agent_name: str, event: ErrorEvent) -> str:
     return f"repromend/{safe_agent}/{event.fingerprint[:8]}-{event.event_id[:6]}"
 
 
+def _identifier(text: str, limit: int = 80) -> str:
+    """Nome de exceção ou função vindo do evento: só letras, números, "_" e "."."""
+    return re.sub(r"[^A-Za-z0-9_.]", "_", text)[:limit] or "?"
+
+
 def build_pr_title(agent_name: str, event: ErrorEvent) -> str:
-    return f"fix({agent_name}): resolve {event.exception_type} in {event.culprit_function}"
+    exception = _identifier(event.exception_type)
+    return f"fix({agent_name}): resolve {exception} in {_identifier(event.culprit_function)}"
 
 
 def build_validation_note(
@@ -64,21 +75,69 @@ def build_pr_description(
     sandbox: SandboxConfig | None = None,
 ) -> str:
     """Gera o corpo Markdown estruturado para o Pull Request do incidente."""
-    modified_list = "\n".join(f"- `{path}`" for path in sorted(outcome.patches))
+    # Texto do evento (vem de fora) e o que o modelo escreveu entram como Markdown inerte:
+    # sem link, imagem, HTML nem menção (@), para o PR não virar canal de phishing.
+    modified_list = "\n".join(f"- {md_code(path)}" for path in sorted(outcome.patches))
+    exception = md_code(f"{event.exception_type}: {event.exception_message}")
+    origin = md_code(f"{event.culprit_file}:{event.culprit_function}")
+    invariant = md_text(outcome.learned_invariant).replace("\n", "\n> ")
+    warning = ""
+    if outcome.injection_hints:
+        hints = ", ".join(md_code(hint, 80) for hint in outcome.injection_hints[:5])
+        warning = (
+            "> [!WARNING]\n"
+            "> O evento contém texto com cara de instrução para o modelo "
+            f"({hints}). Revise o patch com atenção redobrada: ele pode ter sido "
+            "influenciado por dados da requisição.\n\n"
+        )
     return (
-        f"## ReproMend Autofix — `{agent_name}`\n\n"
-        f"**Incidente:** `{event.event_id}` (`{event.fingerprint}`)\n"
-        f"**Exceção:** `{event.exception_type}: {event.exception_message}`\n"
-        f"**Origem:** `{event.culprit_file}:{event.culprit_function}`\n"
+        f"## ReproMend Autofix — {md_code(agent_name)}\n\n"
+        f"{warning}"
+        f"**Incidente:** {md_code(event.event_id)} ({md_code(event.fingerprint)})\n"
+        f"**Exceção:** {exception}\n"
+        f"**Origem:** {origin}\n"
         f"**Iterações na sandbox:** {outcome.iterations_used}\n\n"
-        f"### Causa Raiz\n{outcome.root_cause or 'N/A'}\n\n"
+        f"### Causa Raiz\n{md_text(outcome.root_cause)}\n\n"
         f"### Invariante Aprendido (Memória do Módulo)\n"
-        f"> {outcome.learned_invariant or 'N/A'}\n\n"
+        f"> {invariant}\n\n"
         f"### Arquivos Incluídos (Teste de Regressão + Patch)\n{modified_list}\n\n"
         "---\n"
         f"*{build_validation_note(agent, sandbox)} Revisão humana obrigatória: o ReproMend "
         "nunca faz merge.*\n"
     )
+
+
+MAX_BRANCH_ATTEMPTS = 20
+
+
+def prepare_branch(repo: Any, branch_name: str, base_sha: str) -> tuple[str, Any | None]:
+    """Branch para o PR do incidente, sem atropelar o que já está no GitHub.
+
+    - não existe: cria a partir da base;
+    - tem PR aberto: reaproveita (devolve o PR, que recebe os commits novos);
+    - teve PR fechado ou mergeado: usa `<branch>-2`, `-3`... para não reescrever o histórico
+      que alguém revisou;
+    - existe sem PR nenhum (sobra de um ciclo interrompido): volta para a base e reaproveita.
+    """
+    from github import GithubException
+
+    owner = repo.owner.login
+    for attempt in range(1, MAX_BRANCH_ATTEMPTS + 1):
+        name = branch_name if attempt == 1 else f"{branch_name}-{attempt}"
+        try:
+            repo.create_git_ref(ref=f"refs/heads/{name}", sha=base_sha)
+            return name, None
+        except GithubException as exc:
+            if exc.status != 422:  # 422: a ref já existe
+                raise
+        pulls = list(repo.get_pulls(state="all", head=f"{owner}:{name}"))
+        open_pr = next((pr for pr in pulls if pr.state == "open"), None)
+        if open_pr is not None:
+            return name, open_pr
+        if not pulls:
+            repo.get_git_ref(f"heads/{name}").edit(sha=base_sha, force=True)
+            return name, None
+    raise RuntimeError(f"{branch_name} e as variações -2..-{MAX_BRANCH_ATTEMPTS} já têm PR fechado")
 
 
 class GitHubPRCreator:
@@ -142,8 +201,8 @@ class GitHubPRCreator:
         gh = Github(auth=Auth.Token(self.token))
         repo = gh.get_repo(self.repo_full_name)
 
-        base_ref = repo.get_git_ref(f"heads/{self.base_branch}")
-        repo.create_git_ref(ref=f"refs/heads/{branch_name}", sha=base_ref.object.sha)
+        base_sha = repo.get_git_ref(f"heads/{self.base_branch}").object.sha
+        branch_name, open_pr = prepare_branch(repo, branch_name, base_sha)
 
         for rel_path, content in sorted(outcome.patches.items()):
             # Só o prefixo "./": lstrip("./") tirava o ponto de ".github/" e de ".env".
@@ -167,6 +226,19 @@ class GitHubPRCreator:
                     content=content,
                     branch=branch_name,
                 )
+
+        if open_pr is not None:
+            # O mesmo incidente rodou de novo (replay, retomada depois de reinício): o PR
+            # aberto recebe os commits novos em vez de falhar com "branch já existe".
+            open_pr.edit(title=title, body=body)
+            return PRResult(
+                created=False,
+                reused=True,
+                branch_name=branch_name,
+                pr_url=open_pr.html_url,
+                pr_number=open_pr.number,
+                message=f"Pull Request #{open_pr.number} já existia e foi atualizado.",
+            )
 
         pr = repo.create_pull(
             title=title,
