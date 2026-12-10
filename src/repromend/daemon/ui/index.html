@@ -2146,18 +2146,14 @@
       function placeBubble() {
         box.classList.toggle("bubble-right", bot.getBoundingClientRect().left < 270);
       }
-      // Para onde estiver (no meio de uma caminhada, para falar sem o balão sair da tela).
-      function halt() {
-        if (!box.classList.contains("walking")) return;
-        clearTimeout(walkTimer);
-        x = new DOMMatrixReadOnly(getComputedStyle(box).transform).m41;
-        box.style.transitionDuration = "0s";
-        box.style.transform = `translateX(${x}px)`;
-        box.classList.remove("walking");
+      // Enquanto anda falando, o balão acompanha e troca de lado perto da borda esquerda.
+      let bubbleFollow = null;
+      function followBubble(on) {
+        clearInterval(bubbleFollow);
+        bubbleFollow = on ? setInterval(() => { if (!say.hidden) placeBubble(); }, 150) : null;
       }
       function hide() { say.hidden = true; bot.setAttribute("aria-expanded", "false"); }
       function speak(text, ms) {
-        halt();
         placeBubble();
         say.textContent = text;
         say.hidden = false;
@@ -2197,16 +2193,19 @@
         box.classList.add("walking");
         box.style.transitionDuration = `${seconds}s`;
         box.style.transform = `translateX(${target}px)`;
-        hide();
+        followBubble(true);
         x = target;
         clearTimeout(walkTimer);
         walkTimer = setTimeout(() => {
           box.classList.remove("walking");
+          followBubble(false);
+          placeBubble();
           if (onArrive) onArrive();
         }, seconds * 1000);
       }
       function backToCorner() {
         clearTimeout(walkTimer);
+        followBubble(false);
         box.classList.remove("walking", "facing-right");
         box.style.transitionDuration = "0s";
         box.style.transform = "translateX(0px)";
@@ -2248,10 +2247,10 @@
         for (const r of options) { roll -= r.weight; if (roll < 0) { r.run(); return; } }
       }
 
-      // Se estiver ocupado (falando, andando, dormindo), tenta de novo em poucos segundos em vez de
-      // esperar a próxima parada inteira: assim, clicar para ler as falas não o deixa parado de vez.
+      // Se estiver ocupado (andando ou dormindo), tenta de novo em poucos segundos em vez de
+      // esperar a próxima parada inteira. Falar não o impede de andar.
       function tick() {
-        const busy = sleeping || !say.hidden || box.classList.contains("walking");
+        const busy = sleeping || box.classList.contains("walking");
         if (active() && busy) { setTimeout(tick, BUSY_RETRY_MS); return; }
         if (active()) {
           if (Math.random() < RARE_CHANCE) rare();
