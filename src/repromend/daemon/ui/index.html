@@ -828,29 +828,30 @@ async function loadConnections() {
 
 // ---------- Mascote ----------
 
-// Desenho original, 16 x 18 pixels. Cada letra é uma cor; "." é transparente.
+// Desenho original, 16 x 18 pixels: robô de combate blindado. Cada letra é uma cor;
+// "." é transparente; "E" (o visor) pisca.
 const BOT = [
-  "........A.......",
-  "........K.......",
-  "...KKKKKKKKKK...",
-  "..KMMMMMMMMMMK..",
-  "..KMVVVVVVVVMK..",
-  "..KMVEEVVEEVMK..",
-  "..KMVEEVVEEVMK..",
-  "..KMVVVVVVVVMK..",
-  "..KMMMRRRRMMMK..",
-  "...KKKKKKKKKK...",
-  ".....KLLLLK.....",
-  "..KKKKKKKKKKKK..",
-  ".KMMLLMMMMLLMMK.",
-  ".KMMLMMGGMMLMMKG",
-  ".KMMMMMGGMMMMKGG",
-  ".KMMMMMMMMMMKGWG",
-  "..KKKKKKKKKKKGGG",
-  "...KK......KK...",
+  "....KKKKKKKK....",
+  "...KLLMMMMMMK...",
+  "..KLMMMMMMMMMK..",
+  "..KMDDDDDDDDMK..",
+  "..KDEEEEEEEEDK..",
+  "..KMDDDDDDDDMK..",
+  "..KMMSMSMSMMMK..",
+  "...KMMSMSMSMK...",
+  "....KKKKKKKK....",
+  ".KKK..KDDK..KKK.",
+  "KLLMKKKKKKKKMLLK",
+  "KLMMMLLMMLLMMMMK",
+  "KMMMMMDRRDMMMMMK",
+  ".KMK.MMDDMM.KMK.",
+  ".KMK.MMMMMM.KMK.",
+  ".KDK.KMMMMK.KDK.",
+  "......KMMK......",
+  ".....KKKKKK.....",
 ];
-const BOT_COLORS = { K: "#1c2330", M: "#8b95a5", L: "#c9d1dc", V: "#0f1a14", E: "#4cc283",
-                     R: "#2b3442", A: "#ffa657", G: "#5d6879", W: "#cfe8ff" };
+const BOT_COLORS = { K: "#11151b", M: "#6b7686", L: "#b8c2cf", D: "#2b3442", S: "#3d4756",
+                     E: "#ff3b30", R: "#ff6b4a" };
 
 function drawBot() {
   const ns = "http://www.w3.org/2000/svg";
