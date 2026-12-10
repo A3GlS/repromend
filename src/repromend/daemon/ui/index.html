@@ -156,6 +156,28 @@
   .actions button:disabled { opacity: .6; cursor: default; }
   .result { font-size: 13px; margin-top: 8px; overflow-wrap: anywhere; }
   .steps-sdk { margin: 0; padding-left: 18px; } .steps-sdk li { margin-bottom: 10px; }
+
+  /* Mascote: robô caçador de bugs em pixel art, no canto. Clique para falar. */
+  #mascot { position: fixed; right: 18px; bottom: 16px; z-index: 20; display: flex;
+            align-items: flex-end; gap: 6px; pointer-events: none; }
+  #mascot button { pointer-events: auto; background: none; border: 0; padding: 0; cursor: pointer;
+                   line-height: 0; border-radius: 6px; }
+  #mascot button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  #mascot svg { width: 64px; height: 72px; image-rendering: pixelated; display: block;
+                filter: drop-shadow(0 2px 4px rgb(0 0 0 / .35)); }
+  #mascot button:hover svg { transform: translateY(-2px); }
+  #mascot .bubble { pointer-events: auto; position: relative; margin-bottom: 52px;
+                    background: var(--panel); color: var(--ink); border: 2px solid var(--ink);
+                    border-radius: 4px; padding: 6px 10px; font: 700 13px/1.2 ui-monospace, Consolas, monospace;
+                    white-space: nowrap; box-shadow: 3px 3px 0 var(--line); }
+  #mascot .bubble::after { content: ""; position: absolute; right: -9px; bottom: 8px;
+                           border: 7px solid transparent; border-left-color: var(--ink); border-right: 0; }
+  #mascot .bubble[hidden] { display: none; }
+  #mascot .blink { animation: blink 3.2s steps(1) infinite; }
+  @keyframes blink { 0%, 92% { opacity: 1; } 93%, 97% { opacity: 0; } }
+  @media (prefers-reduced-motion: reduce) { #mascot .blink { animation: none; }
+                                            #mascot button:hover svg { transform: none; } }
+  @media (max-width: 760px) { #mascot svg { width: 48px; height: 54px; } #mascot .bubble { margin-bottom: 38px; } }
 </style>
 </head>
 <body>
@@ -175,6 +197,11 @@
   <nav id="list"><div class="empty">Carregando…</div></nav>
   <section id="detail"><div class="placeholder">Escolha um incidente à esquerda.</div></section>
 </main>
+<div id="mascot">
+  <div class="bubble" id="mascot-say" role="status" hidden>find bugs</div>
+  <button type="button" id="mascot-bot" aria-label="Robô do ReproMend" aria-expanded="false"
+          aria-controls="mascot-say"></button>
+</div>
 <script>
 "use strict";
 
@@ -798,6 +825,64 @@ async function loadConnections() {
     ));
   refreshSdkLive();
 }
+
+// ---------- Mascote ----------
+
+// Desenho original, 16 x 18 pixels. Cada letra é uma cor; "." é transparente.
+const BOT = [
+  "........A.......",
+  "........K.......",
+  "...KKKKKKKKKK...",
+  "..KMMMMMMMMMMK..",
+  "..KMVVVVVVVVMK..",
+  "..KMVEEVVEEVMK..",
+  "..KMVEEVVEEVMK..",
+  "..KMVVVVVVVVMK..",
+  "..KMMMRRRRMMMK..",
+  "...KKKKKKKKKK...",
+  ".....KLLLLK.....",
+  "..KKKKKKKKKKKK..",
+  ".KMMLLMMMMLLMMK.",
+  ".KMMLMMGGMMLMMKG",
+  ".KMMMMMGGMMMMKGG",
+  ".KMMMMMMMMMMKGWG",
+  "..KKKKKKKKKKKGGG",
+  "...KK......KK...",
+];
+const BOT_COLORS = { K: "#1c2330", M: "#8b95a5", L: "#c9d1dc", V: "#0f1a14", E: "#4cc283",
+                     R: "#2b3442", A: "#ffa657", G: "#5d6879", W: "#cfe8ff" };
+
+function drawBot() {
+  const ns = "http://www.w3.org/2000/svg";
+  const svg = document.createElementNS(ns, "svg");
+  svg.setAttribute("viewBox", "0 0 16 18");
+  svg.setAttribute("shape-rendering", "crispEdges");
+  svg.setAttribute("aria-hidden", "true");
+  const eyes = document.createElementNS(ns, "g");
+  eyes.setAttribute("class", "blink");
+  BOT.forEach((row, y) => [...row].forEach((ch, x) => {
+    if (ch === ".") return;
+    const rect = document.createElementNS(ns, "rect");
+    for (const [k, v] of Object.entries({ x, y, width: 1, height: 1, fill: BOT_COLORS[ch] })) rect.setAttribute(k, v);
+    (ch === "E" ? eyes : svg).append(rect);
+  }));
+  svg.append(eyes);
+  return svg;
+}
+
+(() => {
+  const bot = document.getElementById("mascot-bot");
+  const say = document.getElementById("mascot-say");
+  let timer = null;
+  bot.append(drawBot());
+  bot.onclick = () => {
+    const show = say.hidden;
+    say.hidden = !show;
+    bot.setAttribute("aria-expanded", String(show));
+    clearTimeout(timer);
+    if (show) timer = setTimeout(() => { say.hidden = true; bot.setAttribute("aria-expanded", "false"); }, 4000);
+  };
+})();
 
 loadInfo();
 refresh();
