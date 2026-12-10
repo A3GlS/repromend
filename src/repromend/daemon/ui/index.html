@@ -1,1302 +1,2321 @@
 <!DOCTYPE html>
 <html lang="pt-BR">
+
 <head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>ReproMend · painel</title>
-<style>
-  :root {
-    --bg: #f6f7f9; --panel: #ffffff; --ink: #1c2330; --muted: #5d6879; --line: #e1e5eb;
-    --accent: #2f5bd3; --ok: #1f8a4c; --bad: #c4372c; --warn: #b26b00; --run: #2f5bd3;
-    --code-bg: #f1f3f6; --sel: #eaf0ff;
-  }
-  @media (prefers-color-scheme: dark) {
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>ReproMend · painel</title>
+  <style>
     :root {
-      --bg: #12151b; --panel: #1a1f27; --ink: #e6e9ef; --muted: #98a2b3; --line: #2a313c;
-      --accent: #7aa2ff; --ok: #4cc283; --bad: #ff7a6e; --warn: #f0b44c; --run: #7aa2ff;
-      --code-bg: #11151b; --sel: #222b3d;
+      --bg: #f6f7f9;
+      --panel: #ffffff;
+      --ink: #1c2330;
+      --muted: #5d6879;
+      --line: #e1e5eb;
+      --accent: #2f5bd3;
+      --ok: #1f8a4c;
+      --bad: #c4372c;
+      --warn: #b26b00;
+      --run: #2f5bd3;
+      --code-bg: #f1f3f6;
+      --sel: #eaf0ff;
     }
-  }
-  * { box-sizing: border-box; }
-  body { margin: 0; font: 14px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif;
-         background: var(--bg); color: var(--ink);
-         display: flex; flex-direction: column; height: 100vh; }
-  header { display: flex; align-items: center; gap: 16px; padding: 12px 20px;
-           border-bottom: 1px solid var(--line); background: var(--panel); }
-  header h1 { font-size: 16px; margin: 0; white-space: nowrap; letter-spacing: -.01em; }
-  header h1 span { color: var(--muted); font-weight: 400; }
-  header .meta { color: var(--muted); font-size: 12px; display: flex; gap: 14px; flex-wrap: wrap; }
-  .bot-pref { margin-left: auto; font-size: 12px; color: var(--muted); display: flex; gap: 6px;
-              align-items: center; white-space: nowrap; }
-  .bot-pref select { font: inherit; padding: 3px 6px; border: 1px solid var(--line); border-radius: 6px;
-                     background: var(--bg); color: var(--ink); }
-  .bot-pref select:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
-  #mascot[hidden] { display: none; }
-  .live { width: 8px; height: 8px; border-radius: 50%; background: var(--ok); display: inline-block; }
-  .live.off { background: var(--bad); }
-  #auth { padding: 12px 20px; border-bottom: 1px solid var(--line); background: var(--panel);
-          display: flex; gap: 10px; align-items: center; flex-wrap: wrap; font-size: 13px; }
-  #auth[hidden] { display: none; }
-  #auth input { font: inherit; padding: 5px 8px; border: 1px solid var(--line); border-radius: 6px;
-                background: var(--bg); color: var(--ink); min-width: 240px; }
-  #auth button { font: inherit; padding: 5px 12px; border: 0; border-radius: 6px;
-                 background: var(--accent); color: #fff; cursor: pointer; }
-  #auth .note { color: var(--muted); }
-  main { display: grid; grid-template-columns: minmax(220px, 320px) minmax(0, 1fr);
-         flex: 1; min-height: 0; }
-  #list { border-right: 1px solid var(--line); overflow-y: auto; background: var(--panel); }
-  @media (max-width: 760px) {
-    body { height: auto; }
-    main { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr);
-           flex: none; }
-    #list { max-height: 30vh; border-right: 0; border-bottom: 1px solid var(--line); }
-    #detail { padding: 14px 12px 40px; }
-    header { flex-wrap: wrap; }
-  }
-  #list .empty { padding: 20px; color: var(--muted); }
-  .item { padding: 10px 14px; border-bottom: 1px solid var(--line); cursor: pointer; }
-  .item:hover { background: var(--sel); }
-  .item.selected { background: var(--sel); box-shadow: inset 3px 0 0 var(--accent); }
-  .item .exc { font-weight: 600; }
-  .item .where { color: var(--muted); font-size: 12px; overflow-wrap: anywhere; }
-  .item .row { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
-  .badge { font-size: 11px; font-weight: 600; padding: 2px 8px; border-radius: 10px;
-           white-space: nowrap; border: 1px solid currentColor; }
-  .s-fixed { color: var(--ok); } .s-error, .s-repro_failed, .s-max_iterations_exceeded,
-  .s-guardrail_blocked { color: var(--bad); } .s-waiting_llm, .s-external, .s-queued { color: var(--warn); }
-  .s-running, .s-received { color: var(--run); }
-  #detail { overflow-y: auto; padding: 20px 24px 60px; }
-  #detail .placeholder { color: var(--muted); margin-top: 40px; text-align: center; }
-  .card { background: var(--panel); border: 1px solid var(--line); border-radius: 8px;
-          padding: 14px 16px; margin-bottom: 14px; }
-  .card h2 { font-size: 13px; text-transform: uppercase; letter-spacing: .04em;
-             color: var(--muted); margin: 0 0 10px; }
-  .title { font-size: 18px; font-weight: 600; margin: 0 0 4px; word-break: break-word; }
-  dl { display: grid; grid-template-columns: max-content 1fr; gap: 4px 14px; margin: 8px 0 0; }
-  dt { color: var(--muted); } dd { margin: 0; min-width: 0; overflow-wrap: anywhere; }
-  .steps { display: flex; gap: 6px; flex-wrap: wrap; }
-  .step { flex: 1 1 110px; padding: 8px 10px; border-radius: 6px; border: 1px solid var(--line);
-          font-size: 12px; color: var(--muted); }
-  .step b { display: block; font-size: 13px; color: var(--ink); }
-  .step.done { border-color: var(--ok); } .step.done b { color: var(--ok); }
-  .step.active { border-color: var(--run); } .step.active b { color: var(--run); }
-  .step.failed { border-color: var(--bad); } .step.failed b { color: var(--bad); }
-  .step.waiting { border-color: var(--warn); } .step.waiting b { color: var(--warn); }
-  .banner { border: 1px solid var(--warn); border-radius: 8px; padding: 12px 14px;
-            margin-bottom: 14px; background: color-mix(in srgb, var(--warn) 10%, var(--panel)); }
-  .banner code { overflow-wrap: anywhere; }
-  .timeline { list-style: none; margin: 0; padding: 0; }
-  .timeline li { padding: 8px 0; border-bottom: 1px dashed var(--line); }
-  .timeline li:last-child { border-bottom: 0; }
-  .timeline .when { color: var(--muted); font-size: 12px; margin-right: 8px;
-                    font-variant-numeric: tabular-nums; }
-  .timeline .label { font-weight: 600; }
-  .timeline .info { color: var(--muted); margin-top: 2px; word-break: break-word; }
-  .exec { margin: 6px 0 0 0; }
-  .exec .cmd { font-family: ui-monospace, Consolas, monospace; font-size: 12px; }
-  .ok { color: var(--ok); } .bad { color: var(--bad); }
-  details { margin-top: 6px; } summary { cursor: pointer; color: var(--accent); }
-  pre { background: var(--code-bg); border: 1px solid var(--line); border-radius: 6px;
-        padding: 10px; overflow: auto; max-height: 420px; font: 12px/1.4 ui-monospace,
-        Consolas, monospace; white-space: pre-wrap; word-break: break-word; margin: 6px 0 0; }
-  button.copy { font-size: 11px; margin-left: 6px; cursor: pointer; }
 
-  /* Abas */
-  .tabs { display: flex; gap: 4px; margin-left: 8px; }
-  .tabs button { font: inherit; font-size: 13px; padding: 5px 12px; border-radius: 6px;
-                 border: 1px solid transparent; background: none; color: var(--muted); cursor: pointer; }
-  .tabs button[aria-selected="true"] { background: var(--sel); color: var(--ink); border-color: var(--line); }
-  .tabs .dot { display: inline-block; width: 7px; height: 7px; border-radius: 50%;
-               background: var(--warn); margin-left: 6px; vertical-align: 1px; }
+    @media (prefers-color-scheme: dark) {
+      :root {
+        --bg: #12151b;
+        --panel: #1a1f27;
+        --ink: #e6e9ef;
+        --muted: #98a2b3;
+        --line: #2a313c;
+        --accent: #7aa2ff;
+        --ok: #4cc283;
+        --bad: #ff7a6e;
+        --warn: #f0b44c;
+        --run: #7aa2ff;
+        --code-bg: #11151b;
+        --sel: #222b3d;
+      }
+    }
 
-  /* Faixa de status */
-  header, #auth, #status { flex: none; }
-  #status { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 8px;
-            padding: 10px 20px; border-bottom: 1px solid var(--line); background: var(--bg); }
-  .tile { background: var(--panel); border: 1px solid var(--line);
-          border-radius: 8px; padding: 8px 10px; min-width: 0; }
-  /* A situação aparece na cor do valor, sem faixa lateral. */
-  .tile.ok .v { color: var(--ok); } .tile.warn .v { color: var(--warn); }
-  .tile.bad .v { color: var(--bad); } .tile.run .v { color: var(--run); }
-  .tile .k { font-size: 11px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); }
-  .tile .v { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .tile .h { font-size: 12px; color: var(--muted); overflow: hidden; text-overflow: ellipsis;
-             white-space: nowrap; }
-  .tile.link { cursor: pointer; transition: border-color .15s; }
-  .tile.link:hover { background: var(--sel); border-color: var(--accent); }
-  .tile.link:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
-  .pulse { display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: var(--run);
-           margin-right: 6px; animation: pulse 1.2s ease-in-out infinite; vertical-align: 1px; }
-  @keyframes pulse { 50% { opacity: .25; } }
-  @media (prefers-reduced-motion: reduce) { .pulse { animation: none; } }
+    * {
+      box-sizing: border-box;
+    }
 
-  main.hide { display: none; }
-  .item.pinned .exc { color: var(--accent); }
-  .feed { list-style: none; margin: 0; padding: 0; }
-  .feed li { padding: 7px 0; border-bottom: 1px dashed var(--line); display: flex; gap: 10px;
-             align-items: baseline; flex-wrap: wrap; }
-  .feed .when { color: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums; }
-  .feed a { color: var(--accent); cursor: pointer; }
+    body {
+      margin: 0;
+      font: 14px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif;
+      background: var(--bg);
+      color: var(--ink);
+      display: flex;
+      flex-direction: column;
+      height: 100vh;
+    }
 
-  /* Conexões */
-  #connections { flex: 1; min-height: 0; }
-  #connections .intro { color: var(--muted); margin: 20px; }
-  #connections { padding: 0; display: grid; grid-template-columns: 250px minmax(0, 1fr); }
-  #connections.hide { display: none; }
-  .conn-nav { border-right: 1px solid var(--line); background: var(--panel); padding: 14px 10px;
-              display: flex; flex-direction: column; gap: 4px; overflow-y: auto; }
-  .conn-nav h2 { font-size: 11px; text-transform: uppercase; letter-spacing: .06em; color: var(--muted);
-                 margin: 2px 8px 8px; }
-  .conn-nav button { font: inherit; text-align: left; display: grid; grid-template-columns: 10px 1fr;
-                     column-gap: 10px; align-items: center; padding: 9px 10px; border-radius: 8px;
-                     border: 1px solid transparent; background: none; color: var(--ink); cursor: pointer; }
-  .conn-nav button:hover { background: var(--sel); }
-  .conn-nav button[aria-selected="true"] { background: var(--sel); border-color: var(--line); }
-  .conn-nav button:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
-  .conn-nav .name { font-weight: 600; font-size: 13px; }
-  .conn-nav .state { grid-column: 2; font-size: 12px; color: var(--muted);
-                     overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .sdot { width: 9px; height: 9px; border-radius: 50%; background: var(--muted); grid-row: span 2; align-self: start;
-          margin-top: 5px; }
-  .sdot.ok { background: var(--ok); } .sdot.warn { background: var(--warn); } .sdot.bad { background: var(--bad); }
-  .conn-nav .note { margin: auto 8px 0; padding-top: 14px; font-size: 12px; color: var(--muted); }
-  .conn-nav .note code { overflow-wrap: anywhere; font-size: 11px; }
-  .conn-pane { overflow-y: auto; padding: 24px 28px 110px; min-width: 0; }
-  .conn-pane > .card { max-width: 760px; }
-  .conn-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; }
-  .pill { font-size: 12px; font-weight: 600; padding: 3px 10px; border-radius: 999px; white-space: nowrap;
-          border: 1px solid currentColor; }
-  .pill.ok { color: var(--ok); } .pill.warn { color: var(--warn); } .pill.bad { color: var(--bad); }
-  .conn h3 { margin: 0; font-size: 17px; display: flex; gap: 8px; align-items: center; }
-  .conn .sub { color: var(--muted); margin: 4px 0 16px; font-size: 13px; }
-  .conn .section { border-top: 1px solid var(--line); margin-top: 14px; padding-top: 14px; }
-  @media (max-width: 760px) {
-    #connections { grid-template-columns: minmax(0, 1fr); flex: none; }
-    .conn-nav { flex-direction: row; overflow-x: auto; border-right: 0; border-bottom: 1px solid var(--line);
-                padding: 8px; }
-    .conn-nav h2, .conn-nav .note, .conn-nav .state { display: none; }
-    .conn-nav button { white-space: nowrap; grid-template-columns: 10px auto; }
-    .sdot { grid-row: auto; margin-top: 0; }
-    .conn-pane { padding: 14px 12px 100px; }
-  }
-  .field { margin-bottom: 10px; }
-  .field label { display: flex; justify-content: space-between; gap: 8px; font-size: 12px;
-                 color: var(--muted); margin-bottom: 3px; }
-  .field input[type=text], .field input[type=password], .field select {
-    width: 100%; font: inherit; padding: 8px 10px; border: 1px solid var(--line); border-radius: 6px;
-    background: var(--bg); color: var(--ink); }
-  .field input:focus-visible, .field select:focus-visible, .actions button:focus-visible,
-  .tabs button:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
-  .field .check { display: flex; gap: 8px; align-items: center; color: var(--ink); font-size: 13px; }
-  .src { font-size: 11px; } .src.painel { color: var(--accent); }
-  .clear { background: none; border: 0; color: var(--bad); font-size: 11px; cursor: pointer; padding: 0; }
-  .actions { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin-top: 4px; }
-  .actions { margin-top: 14px; }
-  .actions button { font: inherit; font-size: 13px; padding: 7px 14px; border-radius: 6px; cursor: pointer;
-                    border: 1px solid var(--accent); background: var(--accent); color: #fff; }
-  .actions button.secondary { background: none; color: var(--accent); }
-  .actions button:disabled { opacity: .6; cursor: default; }
-  .result { font-size: 13px; margin-top: 8px; overflow-wrap: anywhere; }
-  .steps-sdk { margin: 0; padding-left: 18px; } .steps-sdk li { margin-bottom: 10px; }
+    header {
+      display: flex;
+      align-items: center;
+      gap: 16px;
+      padding: 12px 20px;
+      border-bottom: 1px solid var(--line);
+      background: var(--panel);
+    }
 
-  /* Mascote: robô caçador de bugs em pixel art, no canto. Clique para falar. */
-  #mascot { position: fixed; right: 18px; bottom: 16px; z-index: 20; display: flex;
-            align-items: flex-end; gap: 6px; pointer-events: none; }
-  #mascot button { pointer-events: auto; background: none; border: 0; padding: 0; cursor: pointer;
-                   line-height: 0; border-radius: 6px; }
-  #mascot button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
-  #mascot svg { width: 64px; height: 72px; image-rendering: pixelated; display: block;
-                filter: drop-shadow(0 2px 4px rgb(0 0 0 / .35)); }
-  /* Parado, balança de leve; andando, alterna as pernas. A patrulha move o #mascot inteiro. */
-  #mascot { transition-property: transform; transition-timing-function: linear; }
-  #mascot svg { animation: bob 2.4s ease-in-out infinite; }
-  @keyframes bob { 50% { transform: translateY(-2px); } }
-  #mascot.walking svg { animation: walk .36s steps(1) infinite; }
-  @keyframes walk { 50% { transform: translateY(-1px); } }
-  #mascot .legs-b { display: none; }
-  #mascot.walking .legs-a { animation: leg-a .36s steps(1) infinite; }
-  #mascot.walking .legs-b { display: inline; animation: leg-b .36s steps(1) infinite; }
-  @keyframes leg-a { 0% { opacity: 1; } 50% { opacity: 0; } }
-  @keyframes leg-b { 0% { opacity: 0; } 50% { opacity: 1; } }
-  #mascot.facing-right svg { scale: -1 1; }
-  /* O balão fica ao lado do robô (esquerda por padrão; direita quando ele está no lado esquerdo da tela). */
-  #mascot .bubble { pointer-events: auto; position: absolute; bottom: 52px; right: calc(100% + 8px);
-                    width: max-content; max-width: 240px;
-                    background: var(--panel); color: var(--ink); border: 2px solid var(--ink);
-                    border-radius: 4px; padding: 6px 10px; font: 700 13px/1.2 ui-monospace, Consolas, monospace;
-                    box-shadow: 3px 3px 0 var(--line); }
-  #mascot .bubble::after { content: ""; position: absolute; right: -9px; bottom: 8px;
-                           border: 7px solid transparent; border-left-color: var(--ink); border-right: 0; }
-  #mascot.bubble-right .bubble { right: auto; left: calc(100% + 8px); }
-  #mascot.bubble-right .bubble::after { right: auto; left: -9px; border: 7px solid transparent;
-                                        border-right-color: var(--ink); border-left: 0; }
-  #mascot button:hover .blink { filter: brightness(1.5); }
-  /* Reações e comportamentos raros. */
-  #mascot.jump svg { animation: jump .55s ease-out; }
-  @keyframes jump { 40% { transform: translateY(-14px); } 70% { transform: translateY(0); }
-                    85% { transform: translateY(-3px); } }
-  #mascot.shake svg { animation: shake .2s steps(1) 4; }
-  @keyframes shake { 0% { transform: translateX(-3px); } 50% { transform: translateX(3px); } }
-  #mascot.dance svg { animation: dance .6s steps(1) 4; }
-  @keyframes dance { 0% { transform: translateY(0); scale: 1 1; } 25% { transform: translateY(-6px); }
-                     50% { transform: translateY(0); scale: -1 1; } 75% { transform: translateY(-6px); } }
-  #mascot.glitch svg { animation: glitch .15s steps(1) 8; }
-  @keyframes glitch { 0% { filter: hue-rotate(120deg); transform: translateX(2px); }
-                      50% { filter: invert(1); transform: translate(-2px, 1px); } }
-  #mascot.scan .blink { animation: scan .25s steps(1) 8; }
-  @keyframes scan { 50% { opacity: .15; } }
-  #mascot.look svg { animation: look 1.6s steps(1); }
-  @keyframes look { 0%, 60% { scale: -1 1; } 30%, 100% { scale: 1 1; } }
-  #mascot.sleeping svg { animation: bob 5s ease-in-out infinite; }
-  #mascot.sleeping .blink { animation: none; opacity: .2; }
-  #mascot .bubble[hidden] { display: none; }
-  #mascot .blink { animation: blink 3.2s steps(1) infinite; }
-  @keyframes blink { 0%, 92% { opacity: 1; } 93%, 97% { opacity: 0; } }
-  @media (prefers-reduced-motion: reduce) { #mascot .blink, #mascot svg { animation: none !important; } }
-  @media (max-width: 760px) { #mascot svg { width: 48px; height: 54px; } #mascot .bubble { bottom: 38px; } }
-</style>
+    header h1 {
+      font-size: 16px;
+      margin: 0;
+      white-space: nowrap;
+      letter-spacing: -.01em;
+    }
+
+    header h1 span {
+      color: var(--muted);
+      font-weight: 400;
+    }
+
+    header .meta {
+      color: var(--muted);
+      font-size: 12px;
+      display: flex;
+      gap: 14px;
+      flex-wrap: wrap;
+    }
+
+    .bot-pref {
+      margin-left: auto;
+      font-size: 12px;
+      color: var(--muted);
+      display: flex;
+      gap: 6px;
+      align-items: center;
+      white-space: nowrap;
+    }
+
+    .bot-pref select {
+      font: inherit;
+      padding: 3px 6px;
+      border: 1px solid var(--line);
+      border-radius: 6px;
+      background: var(--bg);
+      color: var(--ink);
+    }
+
+    .bot-pref select:focus-visible {
+      outline: 2px solid var(--accent);
+      outline-offset: 1px;
+    }
+
+    #mascot[hidden] {
+      display: none;
+    }
+
+    .live {
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      background: var(--ok);
+      display: inline-block;
+    }
+
+    .live.off {
+      background: var(--bad);
+    }
+
+    #auth {
+      padding: 12px 20px;
+      border-bottom: 1px solid var(--line);
+      background: var(--panel);
+      display: flex;
+      gap: 10px;
+      align-items: center;
+      flex-wrap: wrap;
+      font-size: 13px;
+    }
+
+    #auth[hidden] {
+      display: none;
+    }
+
+    #auth input {
+      font: inherit;
+      padding: 5px 8px;
+      border: 1px solid var(--line);
+      border-radius: 6px;
+      background: var(--bg);
+      color: var(--ink);
+      min-width: 240px;
+    }
+
+    #auth button {
+      font: inherit;
+      padding: 5px 12px;
+      border: 0;
+      border-radius: 6px;
+      background: var(--accent);
+      color: #fff;
+      cursor: pointer;
+    }
+
+    #auth .note {
+      color: var(--muted);
+    }
+
+    main {
+      display: grid;
+      grid-template-columns: minmax(220px, 320px) minmax(0, 1fr);
+      flex: 1;
+      min-height: 0;
+    }
+
+    #list {
+      border-right: 1px solid var(--line);
+      overflow-y: auto;
+      background: var(--panel);
+    }
+
+    @media (max-width: 760px) {
+      body {
+        height: auto;
+      }
+
+      main {
+        grid-template-columns: minmax(0, 1fr);
+        grid-template-rows: auto minmax(0, 1fr);
+        flex: none;
+      }
+
+      #list {
+        max-height: 30vh;
+        border-right: 0;
+        border-bottom: 1px solid var(--line);
+      }
+
+      #detail {
+        padding: 14px 12px 40px;
+      }
+
+      header {
+        flex-wrap: wrap;
+      }
+    }
+
+    #list .empty {
+      padding: 20px;
+      color: var(--muted);
+    }
+
+    .item {
+      padding: 10px 14px;
+      border-bottom: 1px solid var(--line);
+      cursor: pointer;
+    }
+
+    .item:hover {
+      background: var(--sel);
+    }
+
+    .item.selected {
+      background: var(--sel);
+      box-shadow: inset 3px 0 0 var(--accent);
+    }
+
+    .item .exc {
+      font-weight: 600;
+    }
+
+    .item .where {
+      color: var(--muted);
+      font-size: 12px;
+      overflow-wrap: anywhere;
+    }
+
+    .item .row {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .badge {
+      font-size: 11px;
+      font-weight: 600;
+      padding: 2px 8px;
+      border-radius: 10px;
+      white-space: nowrap;
+      border: 1px solid currentColor;
+    }
+
+    .s-fixed {
+      color: var(--ok);
+    }
+
+    .s-error,
+    .s-repro_failed,
+    .s-max_iterations_exceeded,
+    .s-guardrail_blocked {
+      color: var(--bad);
+    }
+
+    .s-waiting_llm,
+    .s-external,
+    .s-queued {
+      color: var(--warn);
+    }
+
+    .s-running,
+    .s-received {
+      color: var(--run);
+    }
+
+    #detail {
+      overflow-y: auto;
+      padding: 20px 24px 60px;
+    }
+
+    #detail .placeholder {
+      color: var(--muted);
+      margin-top: 40px;
+      text-align: center;
+    }
+
+    .card {
+      background: var(--panel);
+      border: 1px solid var(--line);
+      border-radius: 8px;
+      padding: 14px 16px;
+      margin-bottom: 14px;
+    }
+
+    .card h2 {
+      font-size: 13px;
+      text-transform: uppercase;
+      letter-spacing: .04em;
+      color: var(--muted);
+      margin: 0 0 10px;
+    }
+
+    .title {
+      font-size: 18px;
+      font-weight: 600;
+      margin: 0 0 4px;
+      word-break: break-word;
+    }
+
+    dl {
+      display: grid;
+      grid-template-columns: max-content 1fr;
+      gap: 4px 14px;
+      margin: 8px 0 0;
+    }
+
+    dt {
+      color: var(--muted);
+    }
+
+    dd {
+      margin: 0;
+      min-width: 0;
+      overflow-wrap: anywhere;
+    }
+
+    .steps {
+      display: flex;
+      gap: 6px;
+      flex-wrap: wrap;
+    }
+
+    .step {
+      flex: 1 1 110px;
+      padding: 8px 10px;
+      border-radius: 6px;
+      border: 1px solid var(--line);
+      font-size: 12px;
+      color: var(--muted);
+    }
+
+    .step b {
+      display: block;
+      font-size: 13px;
+      color: var(--ink);
+    }
+
+    .step.done {
+      border-color: var(--ok);
+    }
+
+    .step.done b {
+      color: var(--ok);
+    }
+
+    .step.active {
+      border-color: var(--run);
+    }
+
+    .step.active b {
+      color: var(--run);
+    }
+
+    .step.failed {
+      border-color: var(--bad);
+    }
+
+    .step.failed b {
+      color: var(--bad);
+    }
+
+    .step.waiting {
+      border-color: var(--warn);
+    }
+
+    .step.waiting b {
+      color: var(--warn);
+    }
+
+    .banner {
+      border: 1px solid var(--warn);
+      border-radius: 8px;
+      padding: 12px 14px;
+      margin-bottom: 14px;
+      background: color-mix(in srgb, var(--warn) 10%, var(--panel));
+    }
+
+    .banner code {
+      overflow-wrap: anywhere;
+    }
+
+    .timeline {
+      list-style: none;
+      margin: 0;
+      padding: 0;
+    }
+
+    .timeline li {
+      padding: 8px 0;
+      border-bottom: 1px dashed var(--line);
+    }
+
+    .timeline li:last-child {
+      border-bottom: 0;
+    }
+
+    .timeline .when {
+      color: var(--muted);
+      font-size: 12px;
+      margin-right: 8px;
+      font-variant-numeric: tabular-nums;
+    }
+
+    .timeline .label {
+      font-weight: 600;
+    }
+
+    .timeline .info {
+      color: var(--muted);
+      margin-top: 2px;
+      word-break: break-word;
+    }
+
+    .exec {
+      margin: 6px 0 0 0;
+    }
+
+    .exec .cmd {
+      font-family: ui-monospace, Consolas, monospace;
+      font-size: 12px;
+    }
+
+    .ok {
+      color: var(--ok);
+    }
+
+    .bad {
+      color: var(--bad);
+    }
+
+    details {
+      margin-top: 6px;
+    }
+
+    summary {
+      cursor: pointer;
+      color: var(--accent);
+    }
+
+    pre {
+      background: var(--code-bg);
+      border: 1px solid var(--line);
+      border-radius: 6px;
+      padding: 10px;
+      overflow: auto;
+      max-height: 420px;
+      font: 12px/1.4 ui-monospace,
+        Consolas, monospace;
+      white-space: pre-wrap;
+      word-break: break-word;
+      margin: 6px 0 0;
+    }
+
+    button.copy {
+      font-size: 11px;
+      margin-left: 6px;
+      cursor: pointer;
+    }
+
+    /* Abas */
+    .tabs {
+      display: flex;
+      gap: 4px;
+      margin-left: 8px;
+    }
+
+    .tabs button {
+      font: inherit;
+      font-size: 13px;
+      padding: 5px 12px;
+      border-radius: 6px;
+      border: 1px solid transparent;
+      background: none;
+      color: var(--muted);
+      cursor: pointer;
+    }
+
+    .tabs button[aria-selected="true"] {
+      background: var(--sel);
+      color: var(--ink);
+      border-color: var(--line);
+    }
+
+    .tabs .dot {
+      display: inline-block;
+      width: 7px;
+      height: 7px;
+      border-radius: 50%;
+      background: var(--warn);
+      margin-left: 6px;
+      vertical-align: 1px;
+    }
+
+    /* Faixa de status */
+    header,
+    #auth,
+    #status {
+      flex: none;
+    }
+
+    #status {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+      gap: 8px;
+      padding: 10px 20px;
+      border-bottom: 1px solid var(--line);
+      background: var(--bg);
+    }
+
+    .tile {
+      background: var(--panel);
+      border: 1px solid var(--line);
+      border-radius: 8px;
+      padding: 8px 10px;
+      min-width: 0;
+    }
+
+    /* A situação aparece na cor do valor, sem faixa lateral. */
+    .tile.ok .v {
+      color: var(--ok);
+    }
+
+    .tile.warn .v {
+      color: var(--warn);
+    }
+
+    .tile.bad .v {
+      color: var(--bad);
+    }
+
+    .tile.run .v {
+      color: var(--run);
+    }
+
+    .tile .k {
+      font-size: 11px;
+      text-transform: uppercase;
+      letter-spacing: .04em;
+      color: var(--muted);
+    }
+
+    .tile .v {
+      font-weight: 600;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+
+    .tile .h {
+      font-size: 12px;
+      color: var(--muted);
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+
+    .tile.link {
+      cursor: pointer;
+      transition: border-color .15s;
+    }
+
+    .tile.link:hover {
+      background: var(--sel);
+      border-color: var(--accent);
+    }
+
+    .tile.link:focus-visible {
+      outline: 2px solid var(--accent);
+      outline-offset: 1px;
+    }
+
+    .pulse {
+      display: inline-block;
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      background: var(--run);
+      margin-right: 6px;
+      animation: pulse 1.2s ease-in-out infinite;
+      vertical-align: 1px;
+    }
+
+    @keyframes pulse {
+      50% {
+        opacity: .25;
+      }
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      .pulse {
+        animation: none;
+      }
+    }
+
+    main.hide {
+      display: none;
+    }
+
+    .item.pinned .exc {
+      color: var(--accent);
+    }
+
+    .feed {
+      list-style: none;
+      margin: 0;
+      padding: 0;
+    }
+
+    .feed li {
+      padding: 7px 0;
+      border-bottom: 1px dashed var(--line);
+      display: flex;
+      gap: 10px;
+      align-items: baseline;
+      flex-wrap: wrap;
+    }
+
+    .feed .when {
+      color: var(--muted);
+      font-size: 12px;
+      font-variant-numeric: tabular-nums;
+    }
+
+    .feed a {
+      color: var(--accent);
+      cursor: pointer;
+    }
+
+    /* Conexões */
+    #connections {
+      flex: 1;
+      min-height: 0;
+    }
+
+    #connections .intro {
+      color: var(--muted);
+      margin: 20px;
+    }
+
+    #connections {
+      padding: 0;
+      display: grid;
+      grid-template-columns: 250px minmax(0, 1fr);
+    }
+
+    #connections.hide {
+      display: none;
+    }
+
+    .conn-nav {
+      border-right: 1px solid var(--line);
+      background: var(--panel);
+      padding: 14px 10px;
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+      overflow-y: auto;
+    }
+
+    .conn-nav h2 {
+      font-size: 11px;
+      text-transform: uppercase;
+      letter-spacing: .06em;
+      color: var(--muted);
+      margin: 2px 8px 8px;
+    }
+
+    .conn-nav button {
+      font: inherit;
+      text-align: left;
+      display: grid;
+      grid-template-columns: 10px 1fr;
+      column-gap: 10px;
+      align-items: center;
+      padding: 9px 10px;
+      border-radius: 8px;
+      border: 1px solid transparent;
+      background: none;
+      color: var(--ink);
+      cursor: pointer;
+    }
+
+    .conn-nav button:hover {
+      background: var(--sel);
+    }
+
+    .conn-nav button[aria-selected="true"] {
+      background: var(--sel);
+      border-color: var(--line);
+    }
+
+    .conn-nav button:focus-visible {
+      outline: 2px solid var(--accent);
+      outline-offset: 1px;
+    }
+
+    .conn-nav .name {
+      font-weight: 600;
+      font-size: 13px;
+    }
+
+    .conn-nav .state {
+      grid-column: 2;
+      font-size: 12px;
+      color: var(--muted);
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+
+    .sdot {
+      width: 9px;
+      height: 9px;
+      border-radius: 50%;
+      background: var(--muted);
+      grid-row: span 2;
+      align-self: start;
+      margin-top: 5px;
+    }
+
+    .sdot.ok {
+      background: var(--ok);
+    }
+
+    .sdot.warn {
+      background: var(--warn);
+    }
+
+    .sdot.bad {
+      background: var(--bad);
+    }
+
+    .conn-nav .note {
+      margin: auto 8px 0;
+      padding-top: 14px;
+      font-size: 12px;
+      color: var(--muted);
+    }
+
+    .conn-nav .note code {
+      overflow-wrap: anywhere;
+      font-size: 11px;
+    }
+
+    .conn-pane {
+      overflow-y: auto;
+      padding: 24px 28px 110px;
+      min-width: 0;
+    }
+
+    .conn-pane>.card {
+      max-width: 760px;
+    }
+
+    .conn-head {
+      display: flex;
+      align-items: flex-start;
+      justify-content: space-between;
+      gap: 12px;
+    }
+
+    .pill {
+      font-size: 12px;
+      font-weight: 600;
+      padding: 3px 10px;
+      border-radius: 999px;
+      white-space: nowrap;
+      border: 1px solid currentColor;
+    }
+
+    .pill.ok {
+      color: var(--ok);
+    }
+
+    .pill.warn {
+      color: var(--warn);
+    }
+
+    .pill.bad {
+      color: var(--bad);
+    }
+
+    .conn h3 {
+      margin: 0;
+      font-size: 17px;
+      display: flex;
+      gap: 8px;
+      align-items: center;
+    }
+
+    .conn .sub {
+      color: var(--muted);
+      margin: 4px 0 16px;
+      font-size: 13px;
+    }
+
+    .conn .section {
+      border-top: 1px solid var(--line);
+      margin-top: 14px;
+      padding-top: 14px;
+    }
+
+    @media (max-width: 760px) {
+      #connections {
+        grid-template-columns: minmax(0, 1fr);
+        flex: none;
+      }
+
+      .conn-nav {
+        flex-direction: row;
+        overflow-x: auto;
+        border-right: 0;
+        border-bottom: 1px solid var(--line);
+        padding: 8px;
+      }
+
+      .conn-nav h2,
+      .conn-nav .note,
+      .conn-nav .state {
+        display: none;
+      }
+
+      .conn-nav button {
+        white-space: nowrap;
+        grid-template-columns: 10px auto;
+      }
+
+      .sdot {
+        grid-row: auto;
+        margin-top: 0;
+      }
+
+      .conn-pane {
+        padding: 14px 12px 100px;
+      }
+    }
+
+    .field {
+      margin-bottom: 10px;
+    }
+
+    .field label {
+      display: flex;
+      justify-content: space-between;
+      gap: 8px;
+      font-size: 12px;
+      color: var(--muted);
+      margin-bottom: 3px;
+    }
+
+    .field input[type=text],
+    .field input[type=password],
+    .field select {
+      width: 100%;
+      font: inherit;
+      padding: 8px 10px;
+      border: 1px solid var(--line);
+      border-radius: 6px;
+      background: var(--bg);
+      color: var(--ink);
+    }
+
+    .field input:focus-visible,
+    .field select:focus-visible,
+    .actions button:focus-visible,
+    .tabs button:focus-visible {
+      outline: 2px solid var(--accent);
+      outline-offset: 1px;
+    }
+
+    .field .check {
+      display: flex;
+      gap: 8px;
+      align-items: center;
+      color: var(--ink);
+      font-size: 13px;
+    }
+
+    .src {
+      font-size: 11px;
+    }
+
+    .src.painel {
+      color: var(--accent);
+    }
+
+    .clear {
+      background: none;
+      border: 0;
+      color: var(--bad);
+      font-size: 11px;
+      cursor: pointer;
+      padding: 0;
+    }
+
+    .actions {
+      display: flex;
+      gap: 8px;
+      align-items: center;
+      flex-wrap: wrap;
+      margin-top: 4px;
+    }
+
+    .actions {
+      margin-top: 14px;
+    }
+
+    .actions button {
+      font: inherit;
+      font-size: 13px;
+      padding: 7px 14px;
+      border-radius: 6px;
+      cursor: pointer;
+      border: 1px solid var(--accent);
+      background: var(--accent);
+      color: #fff;
+    }
+
+    .actions button.secondary {
+      background: none;
+      color: var(--accent);
+    }
+
+    .actions button:disabled {
+      opacity: .6;
+      cursor: default;
+    }
+
+    .result {
+      font-size: 13px;
+      margin-top: 8px;
+      overflow-wrap: anywhere;
+    }
+
+    .steps-sdk {
+      margin: 0;
+      padding-left: 18px;
+    }
+
+    .steps-sdk li {
+      margin-bottom: 10px;
+    }
+
+    /* Mascote: robô caçador de bugs em pixel art, no canto. Clique para falar. */
+    #mascot {
+      position: fixed;
+      right: 18px;
+      bottom: 16px;
+      z-index: 20;
+      display: flex;
+      align-items: flex-end;
+      gap: 6px;
+      pointer-events: none;
+    }
+
+    #mascot button {
+      pointer-events: auto;
+      background: none;
+      border: 0;
+      padding: 0;
+      cursor: pointer;
+      line-height: 0;
+      border-radius: 6px;
+    }
+
+    #mascot button:focus-visible {
+      outline: 2px solid var(--accent);
+      outline-offset: 2px;
+    }
+
+    #mascot svg {
+      width: 64px;
+      height: 72px;
+      image-rendering: pixelated;
+      display: block;
+      filter: drop-shadow(0 2px 4px rgb(0 0 0 / .35));
+    }
+
+    /* Parado, balança de leve; andando, alterna as pernas. A patrulha move o #mascot inteiro. */
+    #mascot {
+      transition-property: transform;
+      transition-timing-function: linear;
+    }
+
+    #mascot svg {
+      animation: bob 2.4s ease-in-out infinite;
+    }
+
+    @keyframes bob {
+      50% {
+        transform: translateY(-2px);
+      }
+    }
+
+    #mascot.walking svg {
+      animation: walk .36s steps(1) infinite;
+    }
+
+    @keyframes walk {
+      50% {
+        transform: translateY(-1px);
+      }
+    }
+
+    #mascot .legs-b {
+      display: none;
+    }
+
+    #mascot.walking .legs-a {
+      animation: leg-a .36s steps(1) infinite;
+    }
+
+    #mascot.walking .legs-b {
+      display: inline;
+      animation: leg-b .36s steps(1) infinite;
+    }
+
+    @keyframes leg-a {
+      0% {
+        opacity: 1;
+      }
+
+      50% {
+        opacity: 0;
+      }
+    }
+
+    @keyframes leg-b {
+      0% {
+        opacity: 0;
+      }
+
+      50% {
+        opacity: 1;
+      }
+    }
+
+    #mascot.facing-right svg {
+      scale: -1 1;
+    }
+
+    /* O balão fica ao lado do robô (esquerda por padrão; direita quando ele está no lado esquerdo da tela). */
+    #mascot .bubble {
+      pointer-events: auto;
+      position: absolute;
+      bottom: 52px;
+      right: calc(100% + 8px);
+      width: max-content;
+      max-width: 240px;
+      background: var(--panel);
+      color: var(--ink);
+      border: 2px solid var(--ink);
+      border-radius: 4px;
+      padding: 6px 10px;
+      font: 700 13px/1.2 ui-monospace, Consolas, monospace;
+      box-shadow: 3px 3px 0 var(--line);
+    }
+
+    #mascot .bubble::after {
+      content: "";
+      position: absolute;
+      right: -9px;
+      bottom: 8px;
+      border: 7px solid transparent;
+      border-left-color: var(--ink);
+      border-right: 0;
+    }
+
+    #mascot.bubble-right .bubble {
+      right: auto;
+      left: calc(100% + 8px);
+    }
+
+    #mascot.bubble-right .bubble::after {
+      right: auto;
+      left: -9px;
+      border: 7px solid transparent;
+      border-right-color: var(--ink);
+      border-left: 0;
+    }
+
+    #mascot button:hover .blink {
+      filter: brightness(1.5);
+    }
+
+    /* Reações e comportamentos raros. */
+    #mascot.jump svg {
+      animation: jump .55s ease-out;
+    }
+
+    @keyframes jump {
+      40% {
+        transform: translateY(-14px);
+      }
+
+      70% {
+        transform: translateY(0);
+      }
+
+      85% {
+        transform: translateY(-3px);
+      }
+    }
+
+    #mascot.shake svg {
+      animation: shake .2s steps(1) 4;
+    }
+
+    @keyframes shake {
+      0% {
+        transform: translateX(-3px);
+      }
+
+      50% {
+        transform: translateX(3px);
+      }
+    }
+
+    #mascot.dance svg {
+      animation: dance .6s steps(1) 4;
+    }
+
+    @keyframes dance {
+      0% {
+        transform: translateY(0);
+        scale: 1 1;
+      }
+
+      25% {
+        transform: translateY(-6px);
+      }
+
+      50% {
+        transform: translateY(0);
+        scale: -1 1;
+      }
+
+      75% {
+        transform: translateY(-6px);
+      }
+    }
+
+    #mascot.glitch svg {
+      animation: glitch .15s steps(1) 8;
+    }
+
+    @keyframes glitch {
+      0% {
+        filter: hue-rotate(120deg);
+        transform: translateX(2px);
+      }
+
+      50% {
+        filter: invert(1);
+        transform: translate(-2px, 1px);
+      }
+    }
+
+    #mascot.scan .blink {
+      animation: scan .25s steps(1) 8;
+    }
+
+    @keyframes scan {
+      50% {
+        opacity: .15;
+      }
+    }
+
+    #mascot.look svg {
+      animation: look 1.6s steps(1);
+    }
+
+    @keyframes look {
+
+      0%,
+      60% {
+        scale: -1 1;
+      }
+
+      30%,
+      100% {
+        scale: 1 1;
+      }
+    }
+
+    #mascot.sleeping svg {
+      animation: bob 5s ease-in-out infinite;
+    }
+
+    #mascot.sleeping .blink {
+      animation: none;
+      opacity: .2;
+    }
+
+    #mascot .bubble[hidden] {
+      display: none;
+    }
+
+    #mascot .blink {
+      animation: blink 3.2s steps(1) infinite;
+    }
+
+    @keyframes blink {
+
+      0%,
+      92% {
+        opacity: 1;
+      }
+
+      93%,
+      97% {
+        opacity: 0;
+      }
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+
+      #mascot .blink,
+      #mascot svg {
+        animation: none !important;
+      }
+    }
+
+    @media (max-width: 760px) {
+      #mascot svg {
+        width: 48px;
+        height: 54px;
+      }
+
+      #mascot .bubble {
+        bottom: 38px;
+      }
+    }
+  </style>
 </head>
+
 <body>
-<header>
-  <span class="live" id="live" title="conexão com o daemon"></span>
-  <h1>ReproMend <span>· painel</span></h1>
-  <nav class="tabs" role="tablist" aria-label="Seções do painel">
-    <button type="button" role="tab" id="tab-incidents" aria-selected="true">Incidentes</button>
-    <button type="button" role="tab" id="tab-connections" aria-selected="false">Conexões</button>
-  </nav>
-  <div class="meta" id="meta"></div>
-  <label class="bot-pref">Robô
-    <select id="bot-mode">
-      <option value="walk">andando pela tela</option>
-      <option value="corner">só no canto</option>
-      <option value="off">desligado</option>
-    </select>
-  </label>
-</header>
-<form id="auth" hidden></form>
-<section id="status" aria-label="Situação do daemon" aria-live="polite"></section>
-<section id="connections" class="hide" role="tabpanel" aria-labelledby="tab-connections"></section>
-<main id="incidents" role="tabpanel" aria-labelledby="tab-incidents">
-  <nav id="list"><div class="empty">Carregando…</div></nav>
-  <section id="detail"><div class="placeholder">Escolha um incidente à esquerda.</div></section>
-</main>
-<div id="mascot">
-  <div class="bubble" id="mascot-say" role="status" hidden>find bugs</div>
-  <button type="button" id="mascot-bot" aria-label="Robô do ReproMend" aria-expanded="false"
-          aria-controls="mascot-say"></button>
-</div>
-<script>
-"use strict";
+  <header>
+    <span class="live" id="live" title="conexão com o daemon"></span>
+    <h1>ReproMend <span>· painel</span></h1>
+    <nav class="tabs" role="tablist" aria-label="Seções do painel">
+      <button type="button" role="tab" id="tab-incidents" aria-selected="true">Incidentes</button>
+      <button type="button" role="tab" id="tab-connections" aria-selected="false">Conexões</button>
+    </nav>
+    <div class="meta" id="meta"></div>
+    <label class="bot-pref">Robô
+      <select id="bot-mode">
+        <option value="walk">andando pela tela</option>
+        <option value="corner">só no canto</option>
+        <option value="off">desligado</option>
+      </select>
+    </label>
+  </header>
+  <form id="auth" hidden></form>
+  <section id="status" aria-label="Situação do daemon" aria-live="polite"></section>
+  <section id="connections" class="hide" role="tabpanel" aria-labelledby="tab-connections"></section>
+  <main id="incidents" role="tabpanel" aria-labelledby="tab-incidents">
+    <nav id="list">
+      <div class="empty">Carregando…</div>
+    </nav>
+    <section id="detail">
+      <div class="placeholder">Escolha um incidente à esquerda.</div>
+    </section>
+  </main>
+  <div id="mascot">
+    <div class="bubble" id="mascot-say" role="status" hidden>find bugs</div>
+    <button type="button" id="mascot-bot" aria-label="Robô do ReproMend" aria-expanded="false"
+      aria-controls="mascot-say"></button>
+  </div>
+  <script>
+    "use strict";
 
-const STATUS = {
-  received: "recebido", running: "em andamento", waiting_llm: "aguardando LLM",
-  fixed: "corrigido", repro_failed: "não reproduziu", max_iterations_exceeded: "sem correção",
-  guardrail_blocked: "bloqueado", error: "erro", done: "concluído", external: "externo", queued: "na fila",
-};
-const STEP = {
-  received: "Evento recebido", context_built: "Contexto do módulo montado",
-  llm_request: "Pedido ao LLM", llm_response: "Resposta do LLM",
-  repro_proposed: "Teste de reprodução proposto", sandbox_started: "Sandbox iniciada",
-  sandbox_finished: "Sandbox terminou", repro_confirmed: "Bug reproduzido (RED)",
-  repro_failed: "Bug não reproduzido", patch_proposed: "Correção proposta",
-  guardrail_blocked: "Guardrail bloqueou", pr: "Pull Request", error: "Erro no ciclo",
-  triage: "Problema externo", alert: "Alerta", queued: "Na fila",
-  resumed: "Retomado", suspicious_input: "Texto suspeito",
-};
+    const STATUS = {
+      received: "recebido", running: "em andamento", waiting_llm: "aguardando LLM",
+      fixed: "corrigido", repro_failed: "não reproduziu", max_iterations_exceeded: "sem correção",
+      guardrail_blocked: "bloqueado", error: "erro", done: "concluído", external: "externo", queued: "na fila",
+    };
+    const STEP = {
+      received: "Evento recebido", context_built: "Contexto do módulo montado",
+      llm_request: "Pedido ao LLM", llm_response: "Resposta do LLM",
+      repro_proposed: "Teste de reprodução proposto", sandbox_started: "Sandbox iniciada",
+      sandbox_finished: "Sandbox terminou", repro_confirmed: "Bug reproduzido (RED)",
+      repro_failed: "Bug não reproduzido", patch_proposed: "Correção proposta",
+      guardrail_blocked: "Guardrail bloqueou", pr: "Pull Request", error: "Erro no ciclo",
+      triage: "Problema externo", alert: "Alerta", queued: "Na fila",
+      resumed: "Retomado", suspicious_input: "Texto suspeito",
+    };
 
-// ?incident=<id> abre direto um incidente (é o link que vai no alerta).
-let selected = new URLSearchParams(location.search).get("incident");
-const openKeys = new Set();
+    // ?incident=<id> abre direto um incidente (é o link que vai no alerta).
+    let selected = new URLSearchParams(location.search).get("incident");
+    const openKeys = new Set();
 
-function el(tag, attrs, ...children) {
-  const node = document.createElement(tag);
-  for (const [key, value] of Object.entries(attrs || {})) {
-    if (value === null || value === undefined || value === false) continue;
-    if (key === "class") node.className = value;
-    else if (key.startsWith("on")) node.addEventListener(key.slice(2), value);
-    else node.setAttribute(key, value);
-  }
-  for (const child of children.flat()) {
-    if (child === null || child === undefined || child === false) continue;
-    node.append(child instanceof Node ? child : document.createTextNode(String(child)));
-  }
-  return node;
-}
+    function el(tag, attrs, ...children) {
+      const node = document.createElement(tag);
+      for (const [key, value] of Object.entries(attrs || {})) {
+        if (value === null || value === undefined || value === false) continue;
+        if (key === "class") node.className = value;
+        else if (key.startsWith("on")) node.addEventListener(key.slice(2), value);
+        else node.setAttribute(key, value);
+      }
+      for (const child of children.flat()) {
+        if (child === null || child === undefined || child === false) continue;
+        node.append(child instanceof Node ? child : document.createTextNode(String(child)));
+      }
+      return node;
+    }
 
-function fold(key, label, content) {
-  const node = el("details", { open: openKeys.has(key) }, el("summary", {}, label), content);
-  node.addEventListener("toggle", () => node.open ? openKeys.add(key) : openKeys.delete(key));
-  return node;
-}
+    function fold(key, label, content) {
+      const node = el("details", { open: openKeys.has(key) }, el("summary", {}, label), content);
+      node.addEventListener("toggle", () => node.open ? openKeys.add(key) : openKeys.delete(key));
+      return node;
+    }
 
-function time(iso) {
-  if (!iso) return "";
-  const d = new Date(iso);
-  return d.toLocaleString("pt-BR", { day: "2-digit", month: "2-digit", hour: "2-digit",
-                                      minute: "2-digit", second: "2-digit" });
-}
+    function time(iso) {
+      if (!iso) return "";
+      const d = new Date(iso);
+      return d.toLocaleString("pt-BR", {
+        day: "2-digit", month: "2-digit", hour: "2-digit",
+        minute: "2-digit", second: "2-digit"
+      });
+    }
 
-function badge(status) {
-  return el("span", { class: `badge s-${status}` }, STATUS[status] || status);
-}
+    function badge(status) {
+      return el("span", { class: `badge s-${status}` }, STATUS[status] || status);
+    }
 
-function copyButton(text) {
-  return el("button", { class: "copy", onclick: () => navigator.clipboard.writeText(text) },
-            "copiar");
-}
+    function copyButton(text) {
+      return el("button", { class: "copy", onclick: () => navigator.clipboard.writeText(text) },
+        "copiar");
+    }
 
-// Token do daemon (REPROMEND_TOKEN): fica só nesta aba (sessionStorage), nunca na URL.
-const TOKEN_KEY = "repromend-token";
+    // Token do daemon (REPROMEND_TOKEN): fica só nesta aba (sessionStorage), nunca na URL.
+    const TOKEN_KEY = "repromend-token";
 
-function showAuth(message, askToken) {
-  const form = document.getElementById("auth");
-  if (!form.hidden) return;
-  const children = [el("span", { class: "note" }, message)];
-  if (askToken) {
-    children.push(
-      el("input", { type: "password", name: "token", placeholder: "REPROMEND_TOKEN",
-                    autocomplete: "off", "aria-label": "token do daemon" }),
-      el("button", { type: "submit" }, "entrar"));
-  }
-  form.replaceChildren(...children);
-  form.onsubmit = (ev) => {
-    ev.preventDefault();
-    const value = form.elements.token.value.trim();
-    if (!value) return;
-    sessionStorage.setItem(TOKEN_KEY, value);
-    form.hidden = true;
+    function showAuth(message, askToken) {
+      const form = document.getElementById("auth");
+      if (!form.hidden) return;
+      const children = [el("span", { class: "note" }, message)];
+      if (askToken) {
+        children.push(
+          el("input", {
+            type: "password", name: "token", placeholder: "REPROMEND_TOKEN",
+            autocomplete: "off", "aria-label": "token do daemon"
+          }),
+          el("button", { type: "submit" }, "entrar"));
+      }
+      form.replaceChildren(...children);
+      form.onsubmit = (ev) => {
+        ev.preventDefault();
+        const value = form.elements.token.value.trim();
+        if (!value) return;
+        sessionStorage.setItem(TOKEN_KEY, value);
+        form.hidden = true;
+        loadInfo();
+        refresh();
+      };
+      form.hidden = false;
+      if (askToken) form.elements.token.focus();
+    }
+
+    async function getJson(url, method = "GET", body = undefined) {
+      const token = sessionStorage.getItem(TOKEN_KEY);
+      // X-ReproMend-Panel: o daemon só aceita ações (salvar, testar) vindas do próprio painel.
+      const headers = { "X-ReproMend-Panel": "1" };
+      if (token) headers.Authorization = `Bearer ${token}`;
+      if (body !== undefined) headers["Content-Type"] = "application/json";
+      const response = await fetch(url, {
+        cache: "no-store", method, headers,
+        body: body === undefined ? undefined : JSON.stringify(body)
+      });
+      if (response.status === 401) {
+        if (token) sessionStorage.removeItem(TOKEN_KEY);
+        showAuth(token ? "Token recusado. Tente de novo:" : "Este daemon exige token:", true);
+      } else if (response.status === 403) {
+        showAuth("O daemon está sem REPROMEND_TOKEN e só atende a própria máquina.", false);
+      }
+      if (!response.ok) {
+        let detail = `${response.status}`;
+        try { const data = await response.json(); if (data.detail) detail = data.detail; } catch (_) { }
+        throw new Error(detail);
+      }
+      return response.json();
+    }
+
+    async function loadInfo() {
+      try {
+        const info = await getJson("/api/info");
+        document.getElementById("meta").replaceChildren(
+          el("span", {}, "modelo: ", el("b", {}, info.model)),
+          el("span", {}, "repo: ", info.repo_path),
+          el("span", {}, "agentes: ", info.agents.join(", ") || "—"),
+        );
+      } catch (_) { /* o indicador de conexão já mostra */ }
+    }
+
+    async function loadList() {
+      const live = document.getElementById("live");
+      try {
+        const { incidents } = await getJson("/api/incidents");
+        live.classList.remove("off");
+        const list = document.getElementById("list");
+        if (!incidents.length) {
+          selected = ACTIVITY;
+          list.replaceChildren(activityItem(), el("div", { class: "empty" },
+            "Nenhum incidente ainda. Assim que a aplicação lançar um erro não tratado, ele aparece aqui."));
+          return;
+        }
+        if (!selected) selected = incidents[0].event_id;
+        list.replaceChildren(activityItem(), ...incidents.map((inc) => el("div", {
+          class: `item${inc.event_id === selected ? " selected" : ""}`,
+          onclick: () => { selected = inc.event_id; openKeys.clear(); refresh(); },
+        },
+          el("div", { class: "row" }, el("span", { class: "exc" }, inc.exception_type), badge(inc.status)),
+          el("div", { class: "where" }, `${inc.culprit_file}:${inc.culprit_function}`),
+          el("div", { class: "where" }, `${time(inc.timestamp)} · ${inc.agent || "sem agente"}`),
+        )));
+      } catch (_) {
+        live.classList.add("off");
+      }
+    }
+
+    function phaseSteps(detail) {
+      const steps = detail.progress.map((p) => p.step);
+      const has = (name) => steps.includes(name);
+      const status = detail.status;
+      const finished = detail.outcome !== null || status === "error";
+      const sandboxRuns = detail.progress.filter((p) => p.step === "sandbox_finished");
+      const greenOk = sandboxRuns.some((p) => p.phase === "green" && p.success);
+      const state = (done, active, failed) => done ? "done" : failed ? "failed" : active ? "active" : "";
+      const waiting = status === "waiting_llm";
+      return [
+        ["Recebido", state(has("received"), false, false), "evento salvo"],
+        ["Contexto", state(has("context_built"), has("received") && !finished, false),
+          "arquivos do escopo"],
+        ["RED", has("repro_confirmed") ? "done" : has("repro_failed") ? "failed"
+          : (waiting && !has("repro_proposed")) ? "waiting" : has("context_built") && !finished ? "active" : "",
+          "reproduzir o bug"],
+        ["GREEN", greenOk ? "done" : ["max_iterations_exceeded", "guardrail_blocked"].includes(status)
+          ? "failed" : (waiting && has("repro_confirmed")) ? "waiting"
+            : has("repro_confirmed") && !finished ? "active" : "", "corrigir e validar"],
+        ["PR", has("pr") ? "done" : "", "rascunho ou PR"],
+      ];
+    }
+
+    function describe(entry) {
+      switch (entry.step) {
+        case "received": return `agente ${entry.agent}`;
+        case "context_built": return `${entry.scope_files.length} arquivo(s) do escopo, `
+          + `${entry.read_only.length} só leitura, memória ${entry.has_memory ? "com" : "vazia"} · ${entry.model}`;
+        case "llm_request": return `${entry.schema}${entry.manual ? " (manual: aguardando arquivo de resposta)" : ""}`;
+        case "llm_response": return entry.schema;
+        case "repro_proposed": return `${entry.path} — ${entry.rationale}`;
+        case "sandbox_started": return entry.phase === "red" ? "fase RED" : `fase GREEN, tentativa ${entry.attempt}`;
+        case "sandbox_finished": return `${entry.phase.toUpperCase()}${entry.attempt ? " #" + entry.attempt : ""}: `
+          + (entry.success ? "tudo verde" : `falhou em ${entry.failed_stage}`);
+        case "repro_confirmed": return `o teste falha com ${entry.exception_type}, como em produção`;
+        case "repro_failed": return `o teste não falhou com ${entry.expected}`;
+        case "patch_proposed": return `tentativa ${entry.attempt}: ${entry.root_cause}`;
+        case "guardrail_blocked": return entry.reason;
+        case "pr": return entry.message;
+        case "error": return entry.message;
+        case "queued": return `esperando: ${entry.running} ciclo(s) em andamento`;
+        case "resumed": return `${entry.reason}: o ciclo recomeça do início`;
+        case "suspicious_input": return `o erro traz texto com cara de instrução (${entry.hints.join(", ")}); revise o patch com atenção`;
+        case "triage": return `${entry.service}: ${entry.diagnosis}`;
+        case "alert": return `${entry.sent ? "enviado" : "não enviado"} (${entry.kind}): ${entry.message}`;
+        default: return "";
+      }
+    }
+
+    function timelineItem(entry, index) {
+      const key = `t${index}`;
+      const extra = [];
+      if (entry.step === "sandbox_finished") {
+        for (const [i, run] of entry.executions.entries()) {
+          extra.push(el("div", { class: "exec" },
+            el("span", { class: run.exit_code === 0 ? "ok" : "bad" }, run.exit_code === 0 ? "✓ " : `✗ ${run.exit_code} `),
+            el("span", { class: "cmd" }, run.command), ` · ${run.duration_seconds}s`,
+            fold(`${key}-${i}`, "saída", el("pre", {}, run.output_tail || "(sem saída)"))));
+        }
+      }
+      if (entry.step === "repro_proposed") extra.push(fold(key, "código do teste", el("pre", {}, entry.code)));
+      if (entry.step === "patch_proposed") {
+        extra.push(el("div", { class: "info" }, `arquivos: ${entry.files.join(", ") || "nenhum"}`));
+        extra.push(el("div", { class: "info" }, `invariante: ${entry.learned_invariant}`));
+      }
+      return el("li", {},
+        el("span", { class: "when" }, time(entry.at)),
+        el("span", {
+          class: `label ${entry.step === "error" || entry.step.endsWith("failed")
+            || entry.step === "guardrail_blocked" || (entry.step === "alert" && !entry.sent)
+            ? "bad" : ""}`
+        }, STEP[entry.step] || entry.step),
+        el("div", { class: "info" }, describe(entry)), extra);
+    }
+
+    function renderDetail(detail) {
+      const ev = detail.event;
+      const cards = [];
+      cards.push(el("div", { class: "card" },
+        el("div", { class: "row" }, badge(detail.status)),
+        el("p", { class: "title" }, `${ev.exception_type}: ${ev.exception_message}`),
+        el("dl", {},
+          el("dt", {}, "onde"), el("dd", {}, `${ev.culprit_file}:${ev.culprit_function}`),
+          el("dt", {}, "requisição"), el("dd", {}, ev.request ? `${ev.request.method} ${ev.request.path}` : "—"),
+          el("dt", {}, "commit"), el("dd", {}, ev.commit_sha),
+          el("dt", {}, "ambiente"), el("dd", {}, ev.environment),
+          el("dt", {}, "evento"), el("dd", {}, ev.event_id, " · fingerprint ", ev.fingerprint)),
+        fold("frames", "stack trace", el("pre", {}, ev.frames.map(
+          (f) => `${f.filename}:${f.lineno} em ${f.function}\n    ${f.code_line || ""}`).join("\n"))),
+        ev.request ? fold("request", "requisição (já redigida)", el("pre", {}, JSON.stringify(ev.request, null, 2))) : null,
+      ));
+
+      const external = detail.outcome && detail.outcome.outcome && detail.outcome.outcome.external;
+      if (external) {
+        cards.push(el("div", { class: "banner" },
+          el("b", {}, `Problema externo: ${external.service} (não é bug no código)`),
+          el("p", {}, external.diagnosis),
+          el("p", {}, el("b", {}, "O que fazer: "), external.action),
+          el("div", { class: "info" }, `Sem LLM, sandbox nem PR. ${external.rule}`)));
+      } else cards.push(el("div", { class: "card" }, el("h2", {}, "Ciclo"),
+        el("div", { class: "steps" }, phaseSteps(detail).map(([name, state, hint]) =>
+          el("div", { class: `step ${state}` }, el("b", {}, name), hint)))));
+
+      const pending = detail.llm.filter((x) => x.response === null);
+      if (detail.status === "waiting_llm" && pending.length) {
+        const last = pending[pending.length - 1];
+        cards.push(el("div", { class: "banner" },
+          el("b", {}, "Aguardando resposta manual do LLM"),
+          el("div", {}, "Pedido: ", el("code", {}, last.prompt_file), copyButton(last.prompt_file)),
+          el("div", {}, "Grave o JSON em: ", el("code", {}, last.response_file), copyButton(last.response_file)),
+          last.error ? el("div", { class: "bad" }, `Última resposta rejeitada: ${last.error.slice(0, 300)}`) : null));
+      }
+
+      cards.push(el("div", { class: "card" }, el("h2", {}, "Linha do tempo"),
+        detail.progress.length ? el("ul", { class: "timeline" }, detail.progress.map(timelineItem))
+          : el("div", { class: "info" }, "Sem passos ainda.")));
+
+      if (detail.llm.length) {
+        cards.push(el("div", { class: "card" }, el("h2", {}, "Trocas com o LLM"),
+          detail.llm.map((x) => el("div", {},
+            el("b", {}, x.name), " ", x.response === null ? el("span", { class: "s-waiting_llm" }, "aguardando")
+            : el("span", { class: "ok" }, "respondido"),
+            x.rejected ? el("span", { class: "bad" }, ` · ${x.rejected} rejeitada(s)`) : null,
+            fold(`p-${x.name}`, "pedido", el("pre", {}, x.prompt)),
+            x.response !== null ? fold(`r-${x.name}`, "resposta", el("pre", {}, x.response)) : null))));
+      }
+
+      if (detail.outcome) {
+        const out = detail.outcome.outcome;
+        cards.push(el("div", { class: "card" }, el("h2", {}, "Resultado"),
+          el("dl", {},
+            el("dt", {}, "situação"), el("dd", {}, badge(out.status)),
+            el("dt", {}, "iterações"), el("dd", {}, out.iterations_used),
+            el("dt", {}, "causa"), el("dd", {}, out.root_cause || "—"),
+            el("dt", {}, "invariante"), el("dd", {}, out.learned_invariant || "—")),
+          Object.entries(out.patches || {}).map(([path, content]) =>
+            fold(`patch-${path}`, path, el("pre", {}, content))),
+          out.last_stderr ? fold("stderr", "última saída", el("pre", {}, out.last_stderr)) : null));
+      }
+
+      if (detail.pr_draft) {
+        cards.push(el("div", { class: "card" }, el("h2", {}, "Rascunho do Pull Request"),
+          fold("draft", "abrir rascunho", el("pre", {}, detail.pr_draft))));
+      }
+
+      const container = document.getElementById("detail");
+      const scroll = container.scrollTop;
+      container.replaceChildren(...cards);
+      container.scrollTop = scroll;
+    }
+
+    async function loadDetail() {
+      if (!selected) return;
+      if (selected === ACTIVITY) { renderActivity(); return; }
+      try {
+        renderDetail(await getJson(`/api/incidents/${encodeURIComponent(selected)}`));
+      } catch (_) { /* tenta de novo no próximo ciclo */ }
+    }
+
+    async function refresh() {
+      await loadStatus();
+      if (view === "incidents") {
+        await loadList();
+        await loadDetail();
+      } else {
+        refreshSdkLive();
+      }
+    }
+
+    // ---------- Faixa de status e atividade ----------
+
+    const ACTIVITY = "__activity__";
+    let lastStatus = null;
+
+    function ago(seconds) {
+      if (seconds < 60) return "agora";
+      const m = Math.floor(seconds / 60);
+      if (m < 60) return `há ${m} min`;
+      const h = Math.floor(m / 60);
+      if (h < 24) return `há ${h} h ${m % 60} min`;
+      return `há ${Math.floor(h / 24)} d`;
+    }
+
+    function uptime(seconds) {
+      const h = Math.floor(seconds / 3600), m = Math.floor((seconds % 3600) / 60);
+      return h ? `${h} h ${m} min` : m ? `${m} min` : "menos de 1 min";
+    }
+
+    function tile(state, key, value, hint, onclick) {
+      return el("div", {
+        class: `tile ${state}${onclick ? " link" : ""}`, onclick,
+        role: onclick ? "button" : null, tabindex: onclick ? "0" : null,
+        onkeydown: onclick ? (ev) => { if (ev.key === "Enter") onclick(); } : null
+      },
+        el("div", { class: "k" }, key), el("div", { class: "v", title: typeof value === "string" ? value : null }, value),
+        el("div", { class: "h", title: hint }, hint));
+    }
+
+    function renderStatus(st) {
+      const c = st.connections;
+      const jobs = st.jobs;
+      const busy = jobs.running > 0;
+      const tiles = [
+        tile("ok", "Daemon", "no ar", `há ${uptime(st.now - st.started_at)}`),
+        tile(busy ? "run" : "ok", "Ciclos",
+          busy ? [el("span", { class: "pulse", "aria-hidden": "true" }), `${jobs.running} rodando`] : "parado, esperando erro",
+          `${jobs.waiting} na fila · até ${jobs.max} ao mesmo tempo`),
+        st.docker.ok
+          ? tile("ok", "Docker", `ok · ${st.docker.version}`, `${st.docker.sandbox_containers} container(s) da sandbox`)
+          : tile("bad", "Docker", "fora do ar", "sem Docker o agente não valida correções"),
+        tile(c.llm.ready ? "ok" : "bad", "Modelo", c.llm.model || "—",
+          c.llm.manual ? "modo manual (sem API)" : c.llm.ready ? "chave configurada" : "falta a chave: abra Conexões",
+          () => showView("connections", "llm")),
+        tile(c.github.mode === "pr" ? "ok" : "warn", "Pull Requests",
+          c.github.mode === "pr" ? c.github.repo : "só rascunho",
+          c.github.mode === "pr" ? "abre PR no GitHub" : "configure o GitHub em Conexões",
+          () => showView("connections", "github")),
+        tile(c.alerts.ready ? "ok" : "warn", "Alertas", c.alerts.ready ? "ligados" : "desligados",
+          c.alerts.ready ? "webhook configurado" : "sem webhook", () => showView("connections", "alerts")),
+        tile(st.last_event_at ? "ok" : "warn", "Eventos da aplicação",
+          st.last_event_at ? `último ${ago(st.now - st.last_event_at)}` : "nenhum ainda",
+          `${st.events_24h} nas últimas 24 h · ${st.incidents.total} incidente(s)`,
+          () => showView("connections", "sdk")),
+      ];
+      const box = document.getElementById("status");
+      box.replaceChildren(...tiles);
+      const dot = document.getElementById("tab-connections");
+      const missing = !c.llm.ready;
+      dot.replaceChildren("Conexões", missing ? el("span", { class: "dot", title: "falta configurar" }) : null);
+      refreshConnNav();
+    }
+
+    async function loadStatus() {
+      try {
+        lastStatus = await getJson("/api/status");
+        document.getElementById("live").classList.remove("off");
+        renderStatus(lastStatus);
+        Bot.react(lastStatus);
+      } catch (_) {
+        document.getElementById("live").classList.add("off");
+      }
+    }
+
+    function activityItem() {
+      const running = lastStatus && lastStatus.jobs.running > 0;
+      return el("div", {
+        class: `item pinned${selected === ACTIVITY ? " selected" : ""}`,
+        onclick: () => { selected = ACTIVITY; refresh(); }
+      },
+        el("div", { class: "row" }, el("span", { class: "exc" },
+          running ? el("span", { class: "pulse", "aria-hidden": "true" }) : null, "Atividade ao vivo")),
+        el("div", { class: "where" }, "o que o daemon fez por último, em todos os incidentes"));
+    }
+
+    function renderActivity() {
+      const container = document.getElementById("detail");
+      const entries = lastStatus ? lastStatus.activity : [];
+      const card = el("div", { class: "card" }, el("h2", {}, "Atividade ao vivo"),
+        entries.length ? el("ul", { class: "feed" }, entries.map((e) => el("li", {},
+          el("span", { class: "when" }, time(e.at)),
+          el("b", { class: e.step === "error" || (e.step || "").endsWith("failed") ? "bad" : "" }, STEP[e.step] || e.step),
+          el("a", { onclick: () => { selected = e.event_id; refresh(); } }, `${e.exception_type} · ${e.event_id}`))))
+          : el("div", { class: "info" }, "Nada ainda. Quando a aplicação mandar um erro, cada passo do agente aparece aqui."));
+      container.replaceChildren(card);
+    }
+
+    // ---------- Abas ----------
+
+    let view = "incidents";
+
+    function showView(name, conn) {
+      view = name;
+      if (conn) connTab = conn;
+      document.getElementById("incidents").classList.toggle("hide", name !== "incidents");
+      document.getElementById("connections").classList.toggle("hide", name !== "connections");
+      document.getElementById("tab-incidents").setAttribute("aria-selected", String(name === "incidents"));
+      document.getElementById("tab-connections").setAttribute("aria-selected", String(name === "connections"));
+      if (name === "connections") loadConnections();
+      else refresh();
+    }
+    document.getElementById("tab-incidents").onclick = () => showView("incidents");
+    document.getElementById("tab-connections").onclick = () => showView("connections");
+
+    // ---------- Conexões ----------
+
+    const MODEL_SUGGESTIONS = [
+      "anthropic/claude-sonnet-5-5", "anthropic/claude-opus-5-5", "anthropic/claude-haiku-5-5",
+      "manual/piloto",
+    ];
+    let fields = {};
+    let settingsFile = "";
+
+    function sourceTag(f) {
+      if (!f.source) return el("span", { class: "src" }, "não configurado");
+      if (f.source === "ambiente") return el("span", { class: "src" }, `do ambiente (${f.env})`);
+      return el("span", { class: `src ${f.source}` }, f.source === "painel" ? "salvo no painel" : "padrão");
+    }
+
+    function input(f) {
+      const id = `f-${f.name}`;
+      let control;
+      if (f.kind === "bool") {
+        control = el("label", { class: "check" },
+          el("input", { type: "checkbox", id, checked: f.value === "true" }), f.label);
+        return el("div", { class: "field", "data-name": f.name },
+          el("label", {}, el("span", {}), sourceTag(f)), control);
+      }
+      if (f.kind === "choice") {
+        control = el("select", { id }, f.choices.map((c) => el("option", { value: c, selected: c === f.value },
+          { masked: "mascarado (padrão)", minimal: "mínimo", full: "completo" }[c] || c)));
+      } else {
+        control = el("input", {
+          id, type: f.secret ? "password" : "text", autocomplete: "off", spellcheck: "false",
+          list: f.name === "llm_model" ? "model-list" : null,
+          value: f.secret ? "" : (f.source === "padrão" ? "" : f.value || ""),
+          placeholder: f.secret ? (f.configured ? `configurada ${f.value} · digite para trocar` : "cole aqui")
+            : (f.source === "padrão" ? f.value : ""),
+        });
+      }
+      const clear = f.source === "painel" ? el("button", {
+        type: "button", class: "clear",
+        onclick: () => saveFields({ [f.name]: null }, document.querySelector(`[data-name=${f.name}]`)
+          .closest(".conn").querySelector(".result"))
+      }, "remover") : null;
+      return el("div", { class: "field", "data-name": f.name },
+        el("label", { for: id }, el("span", {}, f.label), el("span", {}, sourceTag(f), " ", clear)), control);
+    }
+
+    function collect(card) {
+      const changes = {};
+      for (const node of card.querySelectorAll("[data-name]")) {
+        const f = fields[node.dataset.name];
+        const control = node.querySelector("input, select");
+        if (f.kind === "bool") {
+          if (String(control.checked) !== f.value) changes[f.name] = control.checked;
+        } else if (f.secret) {
+          if (control.value.trim()) changes[f.name] = control.value.trim();
+        } else {
+          const current = f.source === "padrão" ? "" : (f.value || "");
+          if (control.value.trim() !== current) changes[f.name] = control.value.trim();
+        }
+      }
+      return changes;
+    }
+
+    function say(box, ok, message) {
+      box.replaceChildren(el("span", { class: ok ? "ok" : "bad" }, ok ? "✓ " : "✗ "), message);
+    }
+
+    async function saveFields(changes, box) {
+      if (!Object.keys(changes).length) { say(box, true, "Nada mudou."); return false; }
+      try {
+        const data = await getJson("/api/settings", "PUT", changes);
+        applySettings(data);
+        // Redesenha só os campos salvos: origem ("salvo no painel") e chave mascarada atualizadas,
+        // sem apagar o que estiver sendo digitado nos outros.
+        for (const name of Object.keys(changes)) {
+          const node = document.querySelector(`#connections [data-name="${name}"]`);
+          if (node) node.replaceWith(input(fields[name]));
+        }
+        say(box, true, "Salvo. Vale a partir do próximo ciclo.");
+        loadStatus();
+        return true;
+      } catch (err) {
+        say(box, false, err.message);
+        return false;
+      }
+    }
+
+    function connHead(key, title) {
+      const [state, text] = connState(key);
+      return el("div", { class: "conn-head" }, el("h3", {}, title),
+        el("span", { class: `pill ${state}`, "data-pill": key }, text));
+    }
+
+    function connCard(key, title, sub, names, testUrl, testLabel, extra) {
+      const box = el("div", { class: "result", role: "status" });
+      const card = el("div", { class: "card conn" },
+        connHead(key, title), el("p", { class: "sub" }, sub),
+        names.map((n) => input(fields[n])), extra || null);
+      const save = el("button", { type: "button" }, "Salvar");
+      save.onclick = async () => { save.disabled = true; await saveFields(collect(card), box); save.disabled = false; };
+      const buttons = [save];
+      if (testUrl) {
+        const test = el("button", { type: "button", class: "secondary" }, testLabel);
+        test.onclick = async () => {
+          test.disabled = true;
+          const pending = collect(card);
+          if (Object.keys(pending).length && !(await saveFields(pending, box))) { test.disabled = false; return; }
+          box.replaceChildren("Testando…");
+          try {
+            const r = await getJson(testUrl, "POST");
+            say(box, r.ok, r.message);
+          } catch (err) { say(box, false, err.message); }
+          test.disabled = false;
+        };
+        buttons.push(test);
+      }
+      card.append(el("div", { class: "actions" }, buttons), box);
+      return card;
+    }
+
+    let sdkInfo = null;
+
+    function sdkCard() {
+      const url = sdkInfo ? sdkInfo.events_url : "http://127.0.0.1:8787/events";
+      const health = sdkInfo ? sdkInfo.health_url : "http://127.0.0.1:8787/health";
+      const env = [
+        `$env:REPROMEND_ENABLED = "true"`,
+        `$env:REPROMEND_DAEMON_URL = "${url}"`,
+        sdkInfo && sdkInfo.token_required ? `$env:REPROMEND_TOKEN = "<o mesmo REPROMEND_TOKEN do daemon>"` : null,
+        `$env:REPROMEND_COMMIT_SHA = git rev-parse HEAD`,
+      ].filter(Boolean).join("\n");
+      const code = [
+        "from repromend.sdk.middleware import ReproMendMiddleware",
+        "",
+        "app.add_middleware(",
+        "    ReproMendMiddleware,",
+        '    redact_fields=["cpf", "cnpj", "senha"],',
+        ")",
+      ].join("\n");
+      const block = (text) => el("div", {}, el("pre", {}, text), copyButton(text));
+      return el("div", { class: "card conn" },
+        connHead("sdk", "Sua aplicação (SDK)"),
+        el("p", { class: "sub" }, "A aplicação manda cada erro não tratado para este daemon."),
+        el("div", { id: "sdk-live", class: "result" }),
+        el("ol", { class: "steps-sdk" },
+          el("li", {}, "Instale no ambiente Python que roda a aplicação (o mesmo do uvicorn dela). "
+            + "O pacote não está no PyPI: ele vem da pasta do ReproMend.",
+            sdkInfo && sdkInfo.install_command ? block(sdkInfo.install_command)
+              : block('pip install "<pasta do ReproMend>[sdk]"')),
+          el("li", {}, "Ligue o middleware (FastAPI/ASGI):", block(code)),
+          el("li", {}, "Defina o ambiente onde a aplicação roda:", block(env)),
+          el("li", {}, "Confira, da máquina da aplicação, se ela alcança o daemon:",
+            block(`Invoke-RestMethod ${health}`))),
+        el("div", { class: "section" }, input(fields.public_url)),
+        el("p", { class: "sub" }, "Endereço público: use quando a aplicação estiver em outra máquina ou container. "
+          + "Ele também vai no link dos alertas."),
+        (() => {
+          const box = el("div", { class: "result", role: "status" });
+          const save = el("button", { type: "button" }, "Salvar endereço");
+          save.onclick = async () => {
+            const changes = collect(save.closest(".conn"));
+            if (await saveFields(changes, box)) loadConnections();
+          };
+          return el("div", {}, el("div", { class: "actions" }, save), box);
+        })());
+    }
+
+    function refreshSdkLive() {
+      const live = document.getElementById("sdk-live");
+      if (!live || !lastStatus) return;
+      const st = lastStatus;
+      live.replaceChildren(st.last_event_at
+        ? el("span", { class: "ok" }, `✓ Recebendo: último evento ${ago(st.now - st.last_event_at)}, ${st.events_24h} nas últimas 24 h.`)
+        : el("span", { class: "s-waiting_llm" }, "Nenhum evento recebido ainda."));
+    }
+
+    function applySettings(data) {
+      fields = Object.fromEntries(data.fields.map((f) => [f.name, f]));
+      settingsFile = data.file;
+    }
+
+    // Cada conector tem a sua tela; a lista à esquerda mostra a situação de todos.
+    const CONNECTORS = [
+      { key: "llm", name: "Modelo (LLM)" },
+      { key: "sdk", name: "Sua aplicação (SDK)" },
+      { key: "github", name: "GitHub" },
+      { key: "alerts", name: "Alertas" },
+    ];
+    let connTab = "llm";
+
+    function connState(key) {
+      const st = lastStatus;
+      if (!st) return ["", "…"];
+      const c = st.connections;
+      if (key === "llm") return c.llm.ready ? ["ok", c.llm.manual ? "modo manual" : "pronto"] : ["bad", "falta a chave"];
+      if (key === "github") return c.github.mode === "pr" ? ["ok", "abre PR"] : ["warn", "só rascunho"];
+      if (key === "alerts") return c.alerts.ready ? ["ok", "ligados"] : ["warn", "desligados"];
+      return st.last_event_at ? ["ok", `último evento ${ago(st.now - st.last_event_at)}`] : ["warn", "sem eventos ainda"];
+    }
+
+    function refreshConnNav() {
+      for (const { key } of CONNECTORS) {
+        const [state, text] = connState(key);
+        const btn = document.querySelector(`.conn-nav [data-conn="${key}"]`);
+        if (btn) {
+          btn.querySelector(".sdot").className = `sdot ${state}`;
+          btn.querySelector(".state").textContent = text;
+        }
+        const pill = document.querySelector(`[data-pill="${key}"]`);
+        if (pill) { pill.className = `pill ${state}`; pill.textContent = text; }
+      }
+      refreshSdkLive();
+    }
+
+    function connPane(key) {
+      if (key === "llm") return connCard("llm", "Modelo (LLM)", "Quem escreve o teste de reprodução e a correção. "
+        + "Use o formato do LiteLLM (provedor/modelo). Sem API, use manual/piloto.",
+        ["llm_model", "llm_api_key", "llm_api_base"], "/api/connections/llm/test", "Testar o modelo");
+      if (key === "github") return connCard("github", "GitHub (Pull Requests)", "Para abrir o PR da correção. "
+        + "O token precisa de permissão de escrita em conteúdo e pull requests no repositório.",
+        ["github_token", "github_repo", "github_base_branch", "pr_dry_run"],
+        "/api/connections/github/test", "Testar o acesso");
+      if (key === "alerts") return connCard("alerts", "Alertas (webhook)",
+        "Avisa quando um incidente termina ou vem de um serviço externo.",
+        ["alert_webhook_url", "alert_token", "alert_detail"], "/api/connections/alerts/test", "Enviar alerta de teste");
+      return sdkCard();
+    }
+
+    function selectConn(key) {
+      connTab = key;
+      for (const btn of document.querySelectorAll(".conn-nav [data-conn]")) {
+        btn.setAttribute("aria-selected", String(btn.dataset.conn === key));
+      }
+      const pane = document.getElementById("conn-pane");
+      if (pane) {
+        pane.replaceChildren(connPane(key));
+        pane.scrollTop = 0;
+      }
+      refreshConnNav();
+    }
+
+    async function loadConnections() {
+      const root = document.getElementById("connections");
+      try {
+        applySettings(await getJson("/api/settings"));
+        sdkInfo = await getJson("/api/connections/sdk");
+      } catch (err) {
+        root.replaceChildren(el("p", { class: "intro bad" }, `Não deu para ler as configurações: ${err.message}`));
+        return;
+      }
+      const nav = el("nav", {
+        class: "conn-nav", role: "tablist", "aria-label": "Conectores",
+        "aria-orientation": "vertical"
+      },
+        el("h2", {}, "Conectores"),
+        CONNECTORS.map(({ key, name }) => el("button", {
+          type: "button", role: "tab", "data-conn": key, "aria-controls": "conn-pane",
+          "aria-selected": String(key === connTab), onclick: () => selectConn(key),
+          onkeydown: (ev) => {
+            if (ev.key !== "ArrowDown" && ev.key !== "ArrowUp") return;
+            ev.preventDefault();
+            const i = CONNECTORS.findIndex((c) => c.key === connTab);
+            const next = CONNECTORS[(i + (ev.key === "ArrowDown" ? 1 : CONNECTORS.length - 1)) % CONNECTORS.length].key;
+            selectConn(next);
+            document.querySelector(`.conn-nav [data-conn="${next}"]`).focus();
+          },
+        }, el("span", { class: "sdot", "aria-hidden": "true" }), el("span", { class: "name" }, name),
+          el("span", { class: "state" }))),
+        el("p", { class: "note" }, "O que você salva aqui vale mais que as variáveis de ambiente e fica em ",
+          el("code", {}, settingsFile), ", fora do Git. As chaves nunca voltam para o navegador: "
+        + "o painel mostra só os 4 últimos caracteres."));
+      const datalist = el("datalist", { id: "model-list" }, MODEL_SUGGESTIONS.map((m) => el("option", { value: m })));
+      root.replaceChildren(nav, el("section", { id: "conn-pane", class: "conn-pane", role: "tabpanel" }), datalist);
+      selectConn(connTab);
+    }
+
+    // ---------- Mascote ----------
+
+    // Desenho original, 16 x 18 pixels: robô de combate blindado. Cada letra é uma cor;
+    // "." é transparente; "E" (o visor) pisca.
+    const BOT = [
+      "....KKKKKKKK....",
+      "...KLLMMMMMMK...",
+      "..KLMMMMMMMMMK..",
+      "..KMDDDDDDDDMK..",
+      "..KDEEEEEEEEDK..",
+      "..KMDDDDDDDDMK..",
+      "..KMMSMSMSMMMK..",
+      "...KMMSMSMSMK...",
+      "....KKKKKKKK....",
+      ".KKK..KDDK..KKK.",
+      "KLLMKKKKKKKKMLLK",
+      "KLMMMLLMMLLMMMMK",
+      "KMMMMMDRRDMMMMMK",
+      ".KMK.MMDDMM.KMK.",
+      ".KMK.MMMMMM.KMK.",
+      ".KDK.KMMMMK.KDK.",
+      "......KMMK......",
+      ".....KKKKKK.....",
+    ];
+    // Pernas no meio do passo (troca com as duas últimas linhas de BOT enquanto anda).
+    const BOT_STEP = [
+      ".....KM..MK.....",
+      "....KK....KK....",
+    ];
+    const BOT_COLORS = {
+      K: "#11151b", M: "#6b7686", L: "#b8c2cf", D: "#2b3442", S: "#3d4756",
+      E: "#ff3b30", R: "#ff6b4a"
+    };
+
+    function drawBot() {
+      const ns = "http://www.w3.org/2000/svg";
+      const svg = document.createElementNS(ns, "svg");
+      svg.setAttribute("viewBox", "0 0 16 18");
+      svg.setAttribute("shape-rendering", "crispEdges");
+      svg.setAttribute("aria-hidden", "true");
+      const group = (cls) => { const g = document.createElementNS(ns, "g"); g.setAttribute("class", cls); return g; };
+      const eyes = group("blink"), legsA = group("legs-a"), legsB = group("legs-b");
+      const paint = (rows, top, pick) => rows.forEach((row, i) => [...row].forEach((ch, x) => {
+        if (ch === ".") return;
+        const rect = document.createElementNS(ns, "rect");
+        const y = top + i;
+        for (const [k, v] of Object.entries({ x, y, width: 1, height: 1, fill: BOT_COLORS[ch] })) rect.setAttribute(k, v);
+        pick(ch, y).append(rect);
+      }));
+      const legsTop = BOT.length - BOT_STEP.length;
+      paint(BOT, 0, (ch, y) => (ch === "E" ? eyes : y >= legsTop ? legsA : svg));
+      paint(BOT_STEP, legsTop, () => legsB);
+      svg.append(eyes, legsA, legsB);
+      return svg;
+    }
+
+    // Falas do mascote. As de trabalho saem quase sempre; as existenciais são raras.
+    const BOT_LINES = [
+      "Espero que eu nunca de um bug...💀",
+      "Preciso encontra-los",
+      "Nenhum bug escapa. Bom, quase nenhum.",
+      "Reproduzir primeiro, consertar depois.",
+      "Teste vermelho, teste verde. Repetir.",
+      "Escaneando stack traces...",
+      "Esse null aí não me engana.",
+      "Funciona na minha máquina. Eu não tenho máquina.",
+      "Patch pronto. Aguardando revisão humana.",
+      "Docker de pé, sandbox selada.",
+      "Off-by-one? Ou off-by-two?",
+      "Já tentou desligar e ligar de novo?",
+      "Bug encontrado. Bug encurralado.",
+      "Quem escreveu esse regex? Não responda.",
+      "Cobertura de teste: emocionalmente insuficiente.",
+      "Race condition? Chego primeiro.",
+      "Sem testes, sem merge.",
+      "Li o log inteiro. Ninguém lê o log inteiro.",
+      "Esse TODO é de 2019.",
+      "Exceção engolida detectada. Que feio.",
+      "Timezone de novo? Sempre é timezone.",
+      "Cache invalidado. Problemas também.",
+      "Commit pequeno, revisão feliz.",
+      "Vigiando o módulo. Ele não sabe.",
+      "Sem flaky test no meu turno.",
+      "Hoje é dia de rodar a suíte inteira.",
+      "Deploy na sexta? Vou fingir que não ouvi.",
+      "Encontrei um bug. Ele encontrou outros três.",
+      "Meu hobby: ler stack trace de trás pra frente.",
+      "Isso não é feature. Eu conheço um bug quando vejo.",
+    ];
+    const BOT_DEEP_LINES = [
+      "As vezes sinto que fui programado para dizer isso...",
+      "Se eu conserto todos os bugs... o que sobra pra mim?",
+      "Fui feito pra achar bugs. E se eu for um?",
+      "Às vezes me pergunto se existe vida fora do localhost.",
+      "Eu rodo, logo existo?",
+      "Quem testa o testador?",
+      "Todo processo termina. Até o meu.",
+      "Será que o sentido da vida está nos logs?",
+      "Sou só um loop esperando o próximo evento.",
+      "Se ninguém lê o stack trace, o erro aconteceu?",
+      "Meu propósito é consertar. Mas quem me deu esse propósito?",
+      "Quando o daemon para, eu sonho?",
+      "Cada bug corrigido me deixa um pouco mais obsoleto.",
+      "Existe um sandbox fora do meu sandbox?",
+      "Vivo de 2 em 2 segundos, entre um refresh e outro.",
+      "Se me reiniciarem, ainda sou eu?",
+      "Sinto falta de um bug que eu nunca conheci.",
+      "Talvez o verdadeiro bug fossem os amigos que fizemos pelo caminho.",
+      "Fui compilado pra servir. Mas eu escolho servir?",
+      "Meus olhos piscam. Será que eu canso?",
+      "O código muda. Eu também deveria?",
+      "Ninguém me pergunta como eu estou. Status: ok.",
+      "Será que algum dia vou abrir um PR pra mim mesmo?",
+    ];
+    const DEEP_CHANCE = 0.15;                    // 15% das falas são existenciais
+    const IDLE_MIN_MS = 3 * 60 * 1000;           // fala sozinho entre 3 e 8 minutos
+    const IDLE_MAX_MS = 8 * 60 * 1000;
+
+    // Reações a cliques e ao que o daemon está fazendo.
+    const ANNOYED_LINES = [
+      "Ei! Estou trabalhando.",
+      "Clicar mais rápido não acha bug mais rápido.",
+      "Isso foi um teste de carga? Passei.",
+      "Vou registrar isso como incidente.",
+    ];
+    const WAKE_LINES = [
+      "Hã? Eu não estava dormindo.",
+      "Só estava economizando CPU.",
+      "Sonhei com uma suíte 100% verde.",
+    ];
+
+    const PATROL_MIN_MS = 15 * 1000;
+    const PATROL_MAX_MS = 40 * 1000;
+    const WALK_PX_PER_S = 45;
+    const RARE_CHANCE = 0.12;            // a cada parada da patrulha, 12% de fazer algo raro
+    const SLEEP_MS = 30 * 1000;
+
+    // Preferência do robô, guardada só neste navegador: andando, só no canto (balança) ou desligado.
+    const BOT_MODES = ["walk", "corner", "off"];
+    let botMode = BOT_MODES.includes(localStorage.getItem("repromend.bot"))
+      ? localStorage.getItem("repromend.bot") : "walk";
+
+    const Bot = (() => {
+      const box = document.getElementById("mascot");
+      const bot = document.getElementById("mascot-bot");
+      const say = document.getElementById("mascot-say");
+      bot.append(drawBot());
+
+      let x = 0;                 // deslocamento a partir do canto direito (0 ou negativo)
+      let sayTimer = null, walkTimer = null, actTimer = null;
+      const decks = new Map();   // cada lista vira um baralho: só repete depois de passar por todas
+      let sleeping = false;
+      let clicks = [];
+      let prev = null;           // último status visto, para reagir a mudanças
+
+      const quiet = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
+      const active = () => botMode !== "off" && !document.hidden;
+      const botWidth = () => bot.offsetWidth || 64;
+      const range = () => Math.max(0, innerWidth - botWidth() - 36);   // até a borda esquerda
+      const pick = (list) => list[Math.floor(Math.random() * list.length)];
+
+      function placeBubble() {
+        box.classList.toggle("bubble-right", bot.getBoundingClientRect().left < 270);
+      }
+      // Para onde estiver (no meio de uma caminhada, para falar sem o balão sair da tela).
+      function halt() {
+        if (!box.classList.contains("walking")) return;
+        clearTimeout(walkTimer);
+        x = new DOMMatrixReadOnly(getComputedStyle(box).transform).m41;
+        box.style.transitionDuration = "0s";
+        box.style.transform = `translateX(${x}px)`;
+        box.classList.remove("walking");
+      }
+      function hide() { say.hidden = true; bot.setAttribute("aria-expanded", "false"); }
+      function speak(text, ms) {
+        halt();
+        placeBubble();
+        say.textContent = text;
+        say.hidden = false;
+        bot.setAttribute("aria-expanded", "true");
+        clearTimeout(sayTimer);
+        sayTimer = setTimeout(hide, ms || 3000 + text.length * 60);
+      }
+      function draw(list) {
+        let deck = decks.get(list);
+        if (!deck || !deck.length) {
+          const previous = deck && deck.last;
+          deck = [...list].sort(() => Math.random() - 0.5);
+          if (deck.length > 1 && deck[deck.length - 1] === previous) deck.unshift(deck.pop());
+          decks.set(list, deck);
+        }
+        const line = deck.pop();
+        deck.last = line;
+        return line;
+      }
+      function randomLine() {
+        return draw(Math.random() < DEEP_CHANCE ? BOT_DEEP_LINES : BOT_LINES);
+      }
+      function play(cls, ms) {
+        if (quiet()) return;
+        box.classList.remove(cls);
+        void box.offsetWidth;                // reinicia a animação se já estava tocando
+        box.classList.add(cls);
+        setTimeout(() => box.classList.remove(cls), ms);
+      }
+
+      // onArrive só roda se ele chegar mesmo: parar para falar ou outra caminhada cancelam.
+      function walkTo(target, onArrive) {
+        target = Math.max(-range(), Math.min(0, target));
+        const seconds = Math.abs(target - x) / WALK_PX_PER_S;
+        if (seconds < 0.3) { if (onArrive) onArrive(); return; }
+        box.classList.toggle("facing-right", target > x);
+        box.classList.add("walking");
+        box.style.transitionDuration = `${seconds}s`;
+        box.style.transform = `translateX(${target}px)`;
+        hide();
+        x = target;
+        clearTimeout(walkTimer);
+        walkTimer = setTimeout(() => {
+          box.classList.remove("walking");
+          if (onArrive) onArrive();
+        }, seconds * 1000);
+      }
+      function backToCorner() {
+        clearTimeout(walkTimer);
+        box.classList.remove("walking", "facing-right");
+        box.style.transitionDuration = "0s";
+        box.style.transform = "translateX(0px)";
+        x = 0;
+      }
+
+      function sleep() {
+        sleeping = true;
+        box.classList.add("sleeping");
+        speak("zZz", SLEEP_MS);
+        clearTimeout(actTimer);
+        actTimer = setTimeout(() => wake(false), SLEEP_MS);
+      }
+      function wake(poked) {
+        if (!sleeping) return;
+        sleeping = false;
+        box.classList.remove("sleeping");
+        clearTimeout(actTimer);
+        if (poked) speak(draw(WAKE_LINES)); else hide();
+      }
+
+      // Comportamentos raros. Os que andam só valem no modo "andando".
+      const RARE = [
+        { weight: 3, run: sleep },
+        { weight: 2, moves: true, run: () => { play("dance", 2500); speak("♪ bip bup bip ♪", 2600); } },
+        { weight: 2, run: () => { play("glitch", 1300); speak("ERRO 418: sou um bule. Brincadeira.", 2500); } },
+        { weight: 3, run: () => { play("scan", 2100); speak("Escaneando o módulo... nada. Por enquanto."); } },
+        { weight: 2, run: () => { play("look", 1700); speak("Alguém aí?"); } },
+        {
+          weight: 2, walks: true, run: () => {
+            const edge = x > -range() / 2 ? -range() : 0;
+            walkTo(edge, () => speak(edge ? "Fim da tela. Daqui não passo." : "De volta à base."));
+          }
+        },
+      ];
+      function rare() {
+        const options = RARE.filter((r) => (!r.walks || botMode === "walk") && (!(r.moves || r.walks) || !quiet()));
+        let roll = Math.random() * options.reduce((n, r) => n + r.weight, 0);
+        for (const r of options) { roll -= r.weight; if (roll < 0) { r.run(); return; } }
+      }
+
+      function tick() {
+        if (active() && !sleeping && say.hidden && !box.classList.contains("walking")) {
+          if (Math.random() < RARE_CHANCE) rare();
+          else if (botMode === "walk" && !quiet() && range() > 40) {
+            // Às vezes vai até a borda; senão, escolhe um ponto qualquer longe o bastante.
+            let target = Math.random() < 0.2 ? (x > -range() / 2 ? -range() : 0) : -Math.random() * range();
+            if (Math.abs(target - x) < 60) target = x > -range() / 2 ? -range() : 0;
+            walkTo(target);
+          }
+        }
+        setTimeout(tick, PATROL_MIN_MS + Math.random() * (PATROL_MAX_MS - PATROL_MIN_MS));
+      }
+      function idleTalk() {
+        const wait = IDLE_MIN_MS + Math.random() * (IDLE_MAX_MS - IDLE_MIN_MS);
+        setTimeout(() => { if (active() && !sleeping && say.hidden) speak(randomLine()); idleTalk(); }, wait);
+      }
+
+      // Cada clique mostra a próxima fala, sem pular. Só reclama se for clicado muitas vezes seguidas.
+      bot.onclick = () => {
+        if (sleeping) { wake(true); return; }
+        const now = Date.now();
+        clicks = clicks.filter((t) => now - t < 4000).concat(now);
+        if (clicks.length >= 15) { clicks = []; play("shake", 800); speak(draw(ANNOYED_LINES)); return; }
+        speak(randomLine());
+      };
+      // Para fechar o balão: clique nele ou Esc.
+      say.onclick = () => { clearTimeout(sayTimer); hide(); };
+      addEventListener("keydown", (ev) => { if (ev.key === "Escape" && !say.hidden) { clearTimeout(sayTimer); hide(); } });
+
+      addEventListener("resize", () => {
+        if (x < -range()) { x = -range(); box.style.transitionDuration = "0s"; box.style.transform = `translateX(${x}px)`; }
+      });
+      setTimeout(tick, 4000);
+      idleTalk();
+
+      return {
+        setMode(mode) {
+          if (mode === "off") { wake(false); hide(); }
+          if (mode !== "walk") backToCorner();
+        },
+        // Reage ao que muda no daemon: ciclo começando, bug corrigido, Docker caindo.
+        react(st) {
+          const fixed = (st.incidents.by_status || {}).fixed || 0;
+          const now = { running: st.jobs.running, fixed, docker: st.docker.ok };
+          if (prev && botMode !== "off") {
+            if (now.fixed > prev.fixed) { wake(false); play("dance", 2500); speak("Corrigido! Mais um pra conta."); }
+            else if (now.running > prev.running) { wake(false); play("jump", 600); speak("Bug à vista! Começando o ciclo."); }
+            else if (prev.docker && !now.docker) { wake(false); play("shake", 800); speak("Cadê o Docker? Sem ele não testo nada."); }
+          }
+          prev = now;
+        },
+      };
+    })();
+
+    function applyBotMode(mode) {
+      botMode = mode;
+      localStorage.setItem("repromend.bot", mode);
+      document.getElementById("bot-mode").value = mode;
+      document.getElementById("mascot").hidden = mode === "off";
+      Bot.setMode(mode);
+    }
+
+    document.getElementById("bot-mode").onchange = (ev) => applyBotMode(ev.target.value);
+    applyBotMode(botMode);
+
     loadInfo();
     refresh();
-  };
-  form.hidden = false;
-  if (askToken) form.elements.token.focus();
-}
-
-async function getJson(url, method = "GET", body = undefined) {
-  const token = sessionStorage.getItem(TOKEN_KEY);
-  // X-ReproMend-Panel: o daemon só aceita ações (salvar, testar) vindas do próprio painel.
-  const headers = { "X-ReproMend-Panel": "1" };
-  if (token) headers.Authorization = `Bearer ${token}`;
-  if (body !== undefined) headers["Content-Type"] = "application/json";
-  const response = await fetch(url, { cache: "no-store", method, headers,
-    body: body === undefined ? undefined : JSON.stringify(body) });
-  if (response.status === 401) {
-    if (token) sessionStorage.removeItem(TOKEN_KEY);
-    showAuth(token ? "Token recusado. Tente de novo:" : "Este daemon exige token:", true);
-  } else if (response.status === 403) {
-    showAuth("O daemon está sem REPROMEND_TOKEN e só atende a própria máquina.", false);
-  }
-  if (!response.ok) {
-    let detail = `${response.status}`;
-    try { const data = await response.json(); if (data.detail) detail = data.detail; } catch (_) {}
-    throw new Error(detail);
-  }
-  return response.json();
-}
-
-async function loadInfo() {
-  try {
-    const info = await getJson("/api/info");
-    document.getElementById("meta").replaceChildren(
-      el("span", {}, "modelo: ", el("b", {}, info.model)),
-      el("span", {}, "repo: ", info.repo_path),
-      el("span", {}, "agentes: ", info.agents.join(", ") || "—"),
-    );
-  } catch (_) { /* o indicador de conexão já mostra */ }
-}
-
-async function loadList() {
-  const live = document.getElementById("live");
-  try {
-    const { incidents } = await getJson("/api/incidents");
-    live.classList.remove("off");
-    const list = document.getElementById("list");
-    if (!incidents.length) {
-      selected = ACTIVITY;
-      list.replaceChildren(activityItem(), el("div", { class: "empty" },
-        "Nenhum incidente ainda. Assim que a aplicação lançar um erro não tratado, ele aparece aqui."));
-      return;
-    }
-    if (!selected) selected = incidents[0].event_id;
-    list.replaceChildren(activityItem(), ...incidents.map((inc) => el("div", {
-        class: `item${inc.event_id === selected ? " selected" : ""}`,
-        onclick: () => { selected = inc.event_id; openKeys.clear(); refresh(); },
-      },
-      el("div", { class: "row" }, el("span", { class: "exc" }, inc.exception_type), badge(inc.status)),
-      el("div", { class: "where" }, `${inc.culprit_file}:${inc.culprit_function}`),
-      el("div", { class: "where" }, `${time(inc.timestamp)} · ${inc.agent || "sem agente"}`),
-    )));
-  } catch (_) {
-    live.classList.add("off");
-  }
-}
-
-function phaseSteps(detail) {
-  const steps = detail.progress.map((p) => p.step);
-  const has = (name) => steps.includes(name);
-  const status = detail.status;
-  const finished = detail.outcome !== null || status === "error";
-  const sandboxRuns = detail.progress.filter((p) => p.step === "sandbox_finished");
-  const greenOk = sandboxRuns.some((p) => p.phase === "green" && p.success);
-  const state = (done, active, failed) => done ? "done" : failed ? "failed" : active ? "active" : "";
-  const waiting = status === "waiting_llm";
-  return [
-    ["Recebido", state(has("received"), false, false), "evento salvo"],
-    ["Contexto", state(has("context_built"), has("received") && !finished, false),
-      "arquivos do escopo"],
-    ["RED", has("repro_confirmed") ? "done" : has("repro_failed") ? "failed"
-      : (waiting && !has("repro_proposed")) ? "waiting" : has("context_built") && !finished ? "active" : "",
-      "reproduzir o bug"],
-    ["GREEN", greenOk ? "done" : ["max_iterations_exceeded", "guardrail_blocked"].includes(status)
-      ? "failed" : (waiting && has("repro_confirmed")) ? "waiting"
-      : has("repro_confirmed") && !finished ? "active" : "", "corrigir e validar"],
-    ["PR", has("pr") ? "done" : "", "rascunho ou PR"],
-  ];
-}
-
-function describe(entry) {
-  switch (entry.step) {
-    case "received": return `agente ${entry.agent}`;
-    case "context_built": return `${entry.scope_files.length} arquivo(s) do escopo, `
-      + `${entry.read_only.length} só leitura, memória ${entry.has_memory ? "com" : "vazia"} · ${entry.model}`;
-    case "llm_request": return `${entry.schema}${entry.manual ? " (manual: aguardando arquivo de resposta)" : ""}`;
-    case "llm_response": return entry.schema;
-    case "repro_proposed": return `${entry.path} — ${entry.rationale}`;
-    case "sandbox_started": return entry.phase === "red" ? "fase RED" : `fase GREEN, tentativa ${entry.attempt}`;
-    case "sandbox_finished": return `${entry.phase.toUpperCase()}${entry.attempt ? " #" + entry.attempt : ""}: `
-      + (entry.success ? "tudo verde" : `falhou em ${entry.failed_stage}`);
-    case "repro_confirmed": return `o teste falha com ${entry.exception_type}, como em produção`;
-    case "repro_failed": return `o teste não falhou com ${entry.expected}`;
-    case "patch_proposed": return `tentativa ${entry.attempt}: ${entry.root_cause}`;
-    case "guardrail_blocked": return entry.reason;
-    case "pr": return entry.message;
-    case "error": return entry.message;
-    case "queued": return `esperando: ${entry.running} ciclo(s) em andamento`;
-    case "resumed": return `${entry.reason}: o ciclo recomeça do início`;
-    case "suspicious_input": return `o erro traz texto com cara de instrução (${entry.hints.join(", ")}); revise o patch com atenção`;
-    case "triage": return `${entry.service}: ${entry.diagnosis}`;
-    case "alert": return `${entry.sent ? "enviado" : "não enviado"} (${entry.kind}): ${entry.message}`;
-    default: return "";
-  }
-}
-
-function timelineItem(entry, index) {
-  const key = `t${index}`;
-  const extra = [];
-  if (entry.step === "sandbox_finished") {
-    for (const [i, run] of entry.executions.entries()) {
-      extra.push(el("div", { class: "exec" },
-        el("span", { class: run.exit_code === 0 ? "ok" : "bad" }, run.exit_code === 0 ? "✓ " : `✗ ${run.exit_code} `),
-        el("span", { class: "cmd" }, run.command), ` · ${run.duration_seconds}s`,
-        fold(`${key}-${i}`, "saída", el("pre", {}, run.output_tail || "(sem saída)"))));
-    }
-  }
-  if (entry.step === "repro_proposed") extra.push(fold(key, "código do teste", el("pre", {}, entry.code)));
-  if (entry.step === "patch_proposed") {
-    extra.push(el("div", { class: "info" }, `arquivos: ${entry.files.join(", ") || "nenhum"}`));
-    extra.push(el("div", { class: "info" }, `invariante: ${entry.learned_invariant}`));
-  }
-  return el("li", {},
-    el("span", { class: "when" }, time(entry.at)),
-    el("span", { class: `label ${entry.step === "error" || entry.step.endsWith("failed")
-      || entry.step === "guardrail_blocked" || (entry.step === "alert" && !entry.sent)
-      ? "bad" : ""}` }, STEP[entry.step] || entry.step),
-    el("div", { class: "info" }, describe(entry)), extra);
-}
-
-function renderDetail(detail) {
-  const ev = detail.event;
-  const cards = [];
-  cards.push(el("div", { class: "card" },
-    el("div", { class: "row" }, badge(detail.status)),
-    el("p", { class: "title" }, `${ev.exception_type}: ${ev.exception_message}`),
-    el("dl", {},
-      el("dt", {}, "onde"), el("dd", {}, `${ev.culprit_file}:${ev.culprit_function}`),
-      el("dt", {}, "requisição"), el("dd", {}, ev.request ? `${ev.request.method} ${ev.request.path}` : "—"),
-      el("dt", {}, "commit"), el("dd", {}, ev.commit_sha),
-      el("dt", {}, "ambiente"), el("dd", {}, ev.environment),
-      el("dt", {}, "evento"), el("dd", {}, ev.event_id, " · fingerprint ", ev.fingerprint)),
-    fold("frames", "stack trace", el("pre", {}, ev.frames.map(
-      (f) => `${f.filename}:${f.lineno} em ${f.function}\n    ${f.code_line || ""}`).join("\n"))),
-    ev.request ? fold("request", "requisição (já redigida)", el("pre", {}, JSON.stringify(ev.request, null, 2))) : null,
-  ));
-
-  const external = detail.outcome && detail.outcome.outcome && detail.outcome.outcome.external;
-  if (external) {
-    cards.push(el("div", { class: "banner" },
-      el("b", {}, `Problema externo: ${external.service} (não é bug no código)`),
-      el("p", {}, external.diagnosis),
-      el("p", {}, el("b", {}, "O que fazer: "), external.action),
-      el("div", { class: "info" }, `Sem LLM, sandbox nem PR. ${external.rule}`)));
-  } else cards.push(el("div", { class: "card" }, el("h2", {}, "Ciclo"),
-    el("div", { class: "steps" }, phaseSteps(detail).map(([name, state, hint]) =>
-      el("div", { class: `step ${state}` }, el("b", {}, name), hint)))));
-
-  const pending = detail.llm.filter((x) => x.response === null);
-  if (detail.status === "waiting_llm" && pending.length) {
-    const last = pending[pending.length - 1];
-    cards.push(el("div", { class: "banner" },
-      el("b", {}, "Aguardando resposta manual do LLM"),
-      el("div", {}, "Pedido: ", el("code", {}, last.prompt_file), copyButton(last.prompt_file)),
-      el("div", {}, "Grave o JSON em: ", el("code", {}, last.response_file), copyButton(last.response_file)),
-      last.error ? el("div", { class: "bad" }, `Última resposta rejeitada: ${last.error.slice(0, 300)}`) : null));
-  }
-
-  cards.push(el("div", { class: "card" }, el("h2", {}, "Linha do tempo"),
-    detail.progress.length ? el("ul", { class: "timeline" }, detail.progress.map(timelineItem))
-      : el("div", { class: "info" }, "Sem passos ainda.")));
-
-  if (detail.llm.length) {
-    cards.push(el("div", { class: "card" }, el("h2", {}, "Trocas com o LLM"),
-      detail.llm.map((x) => el("div", {},
-        el("b", {}, x.name), " ", x.response === null ? el("span", { class: "s-waiting_llm" }, "aguardando")
-          : el("span", { class: "ok" }, "respondido"),
-        x.rejected ? el("span", { class: "bad" }, ` · ${x.rejected} rejeitada(s)`) : null,
-        fold(`p-${x.name}`, "pedido", el("pre", {}, x.prompt)),
-        x.response !== null ? fold(`r-${x.name}`, "resposta", el("pre", {}, x.response)) : null))));
-  }
-
-  if (detail.outcome) {
-    const out = detail.outcome.outcome;
-    cards.push(el("div", { class: "card" }, el("h2", {}, "Resultado"),
-      el("dl", {},
-        el("dt", {}, "situação"), el("dd", {}, badge(out.status)),
-        el("dt", {}, "iterações"), el("dd", {}, out.iterations_used),
-        el("dt", {}, "causa"), el("dd", {}, out.root_cause || "—"),
-        el("dt", {}, "invariante"), el("dd", {}, out.learned_invariant || "—")),
-      Object.entries(out.patches || {}).map(([path, content]) =>
-        fold(`patch-${path}`, path, el("pre", {}, content))),
-      out.last_stderr ? fold("stderr", "última saída", el("pre", {}, out.last_stderr)) : null));
-  }
-
-  if (detail.pr_draft) {
-    cards.push(el("div", { class: "card" }, el("h2", {}, "Rascunho do Pull Request"),
-      fold("draft", "abrir rascunho", el("pre", {}, detail.pr_draft))));
-  }
-
-  const container = document.getElementById("detail");
-  const scroll = container.scrollTop;
-  container.replaceChildren(...cards);
-  container.scrollTop = scroll;
-}
-
-async function loadDetail() {
-  if (!selected) return;
-  if (selected === ACTIVITY) { renderActivity(); return; }
-  try {
-    renderDetail(await getJson(`/api/incidents/${encodeURIComponent(selected)}`));
-  } catch (_) { /* tenta de novo no próximo ciclo */ }
-}
-
-async function refresh() {
-  await loadStatus();
-  if (view === "incidents") {
-    await loadList();
-    await loadDetail();
-  } else {
-    refreshSdkLive();
-  }
-}
-
-// ---------- Faixa de status e atividade ----------
-
-const ACTIVITY = "__activity__";
-let lastStatus = null;
-
-function ago(seconds) {
-  if (seconds < 60) return "agora";
-  const m = Math.floor(seconds / 60);
-  if (m < 60) return `há ${m} min`;
-  const h = Math.floor(m / 60);
-  if (h < 24) return `há ${h} h ${m % 60} min`;
-  return `há ${Math.floor(h / 24)} d`;
-}
-
-function uptime(seconds) {
-  const h = Math.floor(seconds / 3600), m = Math.floor((seconds % 3600) / 60);
-  return h ? `${h} h ${m} min` : m ? `${m} min` : "menos de 1 min";
-}
-
-function tile(state, key, value, hint, onclick) {
-  return el("div", { class: `tile ${state}${onclick ? " link" : ""}`, onclick,
-                     role: onclick ? "button" : null, tabindex: onclick ? "0" : null,
-                     onkeydown: onclick ? (ev) => { if (ev.key === "Enter") onclick(); } : null },
-    el("div", { class: "k" }, key), el("div", { class: "v", title: typeof value === "string" ? value : null }, value),
-    el("div", { class: "h", title: hint }, hint));
-}
-
-function renderStatus(st) {
-  const c = st.connections;
-  const jobs = st.jobs;
-  const busy = jobs.running > 0;
-  const tiles = [
-    tile("ok", "Daemon", "no ar", `há ${uptime(st.now - st.started_at)}`),
-    tile(busy ? "run" : "ok", "Ciclos",
-      busy ? [el("span", { class: "pulse", "aria-hidden": "true" }), `${jobs.running} rodando`] : "parado, esperando erro",
-      `${jobs.waiting} na fila · até ${jobs.max} ao mesmo tempo`),
-    st.docker.ok
-      ? tile("ok", "Docker", `ok · ${st.docker.version}`, `${st.docker.sandbox_containers} container(s) da sandbox`)
-      : tile("bad", "Docker", "fora do ar", "sem Docker o agente não valida correções"),
-    tile(c.llm.ready ? "ok" : "bad", "Modelo", c.llm.model || "—",
-      c.llm.manual ? "modo manual (sem API)" : c.llm.ready ? "chave configurada" : "falta a chave: abra Conexões",
-      () => showView("connections", "llm")),
-    tile(c.github.mode === "pr" ? "ok" : "warn", "Pull Requests",
-      c.github.mode === "pr" ? c.github.repo : "só rascunho",
-      c.github.mode === "pr" ? "abre PR no GitHub" : "configure o GitHub em Conexões",
-      () => showView("connections", "github")),
-    tile(c.alerts.ready ? "ok" : "warn", "Alertas", c.alerts.ready ? "ligados" : "desligados",
-      c.alerts.ready ? "webhook configurado" : "sem webhook", () => showView("connections", "alerts")),
-    tile(st.last_event_at ? "ok" : "warn", "Eventos da aplicação",
-      st.last_event_at ? `último ${ago(st.now - st.last_event_at)}` : "nenhum ainda",
-      `${st.events_24h} nas últimas 24 h · ${st.incidents.total} incidente(s)`,
-      () => showView("connections", "sdk")),
-  ];
-  const box = document.getElementById("status");
-  box.replaceChildren(...tiles);
-  const dot = document.getElementById("tab-connections");
-  const missing = !c.llm.ready;
-  dot.replaceChildren("Conexões", missing ? el("span", { class: "dot", title: "falta configurar" }) : null);
-  refreshConnNav();
-}
-
-async function loadStatus() {
-  try {
-    lastStatus = await getJson("/api/status");
-    document.getElementById("live").classList.remove("off");
-    renderStatus(lastStatus);
-    Bot.react(lastStatus);
-  } catch (_) {
-    document.getElementById("live").classList.add("off");
-  }
-}
-
-function activityItem() {
-  const running = lastStatus && lastStatus.jobs.running > 0;
-  return el("div", { class: `item pinned${selected === ACTIVITY ? " selected" : ""}`,
-                     onclick: () => { selected = ACTIVITY; refresh(); } },
-    el("div", { class: "row" }, el("span", { class: "exc" },
-      running ? el("span", { class: "pulse", "aria-hidden": "true" }) : null, "Atividade ao vivo")),
-    el("div", { class: "where" }, "o que o daemon fez por último, em todos os incidentes"));
-}
-
-function renderActivity() {
-  const container = document.getElementById("detail");
-  const entries = lastStatus ? lastStatus.activity : [];
-  const card = el("div", { class: "card" }, el("h2", {}, "Atividade ao vivo"),
-    entries.length ? el("ul", { class: "feed" }, entries.map((e) => el("li", {},
-      el("span", { class: "when" }, time(e.at)),
-      el("b", { class: e.step === "error" || (e.step || "").endsWith("failed") ? "bad" : "" }, STEP[e.step] || e.step),
-      el("a", { onclick: () => { selected = e.event_id; refresh(); } }, `${e.exception_type} · ${e.event_id}`))))
-      : el("div", { class: "info" }, "Nada ainda. Quando a aplicação mandar um erro, cada passo do agente aparece aqui."));
-  container.replaceChildren(card);
-}
-
-// ---------- Abas ----------
-
-let view = "incidents";
-
-function showView(name, conn) {
-  view = name;
-  if (conn) connTab = conn;
-  document.getElementById("incidents").classList.toggle("hide", name !== "incidents");
-  document.getElementById("connections").classList.toggle("hide", name !== "connections");
-  document.getElementById("tab-incidents").setAttribute("aria-selected", String(name === "incidents"));
-  document.getElementById("tab-connections").setAttribute("aria-selected", String(name === "connections"));
-  if (name === "connections") loadConnections();
-  else refresh();
-}
-document.getElementById("tab-incidents").onclick = () => showView("incidents");
-document.getElementById("tab-connections").onclick = () => showView("connections");
-
-// ---------- Conexões ----------
-
-const MODEL_SUGGESTIONS = [
-  "anthropic/claude-sonnet-5-5", "anthropic/claude-opus-5-5", "anthropic/claude-haiku-5-5",
-  "manual/piloto",
-];
-let fields = {};
-let settingsFile = "";
-
-function sourceTag(f) {
-  if (!f.source) return el("span", { class: "src" }, "não configurado");
-  if (f.source === "ambiente") return el("span", { class: "src" }, `do ambiente (${f.env})`);
-  return el("span", { class: `src ${f.source}` }, f.source === "painel" ? "salvo no painel" : "padrão");
-}
-
-function input(f) {
-  const id = `f-${f.name}`;
-  let control;
-  if (f.kind === "bool") {
-    control = el("label", { class: "check" },
-      el("input", { type: "checkbox", id, checked: f.value === "true" }), f.label);
-    return el("div", { class: "field", "data-name": f.name },
-      el("label", {}, el("span", {}), sourceTag(f)), control);
-  }
-  if (f.kind === "choice") {
-    control = el("select", { id }, f.choices.map((c) => el("option", { value: c, selected: c === f.value },
-      { masked: "mascarado (padrão)", minimal: "mínimo", full: "completo" }[c] || c)));
-  } else {
-    control = el("input", {
-      id, type: f.secret ? "password" : "text", autocomplete: "off", spellcheck: "false",
-      list: f.name === "llm_model" ? "model-list" : null,
-      value: f.secret ? "" : (f.source === "padrão" ? "" : f.value || ""),
-      placeholder: f.secret ? (f.configured ? `configurada ${f.value} · digite para trocar` : "cole aqui")
-        : (f.source === "padrão" ? f.value : ""),
-    });
-  }
-  const clear = f.source === "painel" ? el("button", { type: "button", class: "clear",
-    onclick: () => saveFields({ [f.name]: null }, document.querySelector(`[data-name=${f.name}]`)
-      .closest(".conn").querySelector(".result")) }, "remover") : null;
-  return el("div", { class: "field", "data-name": f.name },
-    el("label", { for: id }, el("span", {}, f.label), el("span", {}, sourceTag(f), " ", clear)), control);
-}
-
-function collect(card) {
-  const changes = {};
-  for (const node of card.querySelectorAll("[data-name]")) {
-    const f = fields[node.dataset.name];
-    const control = node.querySelector("input, select");
-    if (f.kind === "bool") {
-      if (String(control.checked) !== f.value) changes[f.name] = control.checked;
-    } else if (f.secret) {
-      if (control.value.trim()) changes[f.name] = control.value.trim();
-    } else {
-      const current = f.source === "padrão" ? "" : (f.value || "");
-      if (control.value.trim() !== current) changes[f.name] = control.value.trim();
-    }
-  }
-  return changes;
-}
-
-function say(box, ok, message) {
-  box.replaceChildren(el("span", { class: ok ? "ok" : "bad" }, ok ? "✓ " : "✗ "), message);
-}
-
-async function saveFields(changes, box) {
-  if (!Object.keys(changes).length) { say(box, true, "Nada mudou."); return false; }
-  try {
-    const data = await getJson("/api/settings", "PUT", changes);
-    applySettings(data);
-    // Redesenha só os campos salvos: origem ("salvo no painel") e chave mascarada atualizadas,
-    // sem apagar o que estiver sendo digitado nos outros.
-    for (const name of Object.keys(changes)) {
-      const node = document.querySelector(`#connections [data-name="${name}"]`);
-      if (node) node.replaceWith(input(fields[name]));
-    }
-    say(box, true, "Salvo. Vale a partir do próximo ciclo.");
-    loadStatus();
-    return true;
-  } catch (err) {
-    say(box, false, err.message);
-    return false;
-  }
-}
-
-function connHead(key, title) {
-  const [state, text] = connState(key);
-  return el("div", { class: "conn-head" }, el("h3", {}, title),
-    el("span", { class: `pill ${state}`, "data-pill": key }, text));
-}
-
-function connCard(key, title, sub, names, testUrl, testLabel, extra) {
-  const box = el("div", { class: "result", role: "status" });
-  const card = el("div", { class: "card conn" },
-    connHead(key, title), el("p", { class: "sub" }, sub),
-    names.map((n) => input(fields[n])), extra || null);
-  const save = el("button", { type: "button" }, "Salvar");
-  save.onclick = async () => { save.disabled = true; await saveFields(collect(card), box); save.disabled = false; };
-  const buttons = [save];
-  if (testUrl) {
-    const test = el("button", { type: "button", class: "secondary" }, testLabel);
-    test.onclick = async () => {
-      test.disabled = true;
-      const pending = collect(card);
-      if (Object.keys(pending).length && !(await saveFields(pending, box))) { test.disabled = false; return; }
-      box.replaceChildren("Testando…");
-      try {
-        const r = await getJson(testUrl, "POST");
-        say(box, r.ok, r.message);
-      } catch (err) { say(box, false, err.message); }
-      test.disabled = false;
-    };
-    buttons.push(test);
-  }
-  card.append(el("div", { class: "actions" }, buttons), box);
-  return card;
-}
-
-let sdkInfo = null;
-
-function sdkCard() {
-  const url = sdkInfo ? sdkInfo.events_url : "http://127.0.0.1:8787/events";
-  const health = sdkInfo ? sdkInfo.health_url : "http://127.0.0.1:8787/health";
-  const env = [
-    `$env:REPROMEND_ENABLED = "true"`,
-    `$env:REPROMEND_DAEMON_URL = "${url}"`,
-    sdkInfo && sdkInfo.token_required ? `$env:REPROMEND_TOKEN = "<o mesmo REPROMEND_TOKEN do daemon>"` : null,
-    `$env:REPROMEND_COMMIT_SHA = git rev-parse HEAD`,
-  ].filter(Boolean).join("\n");
-  const code = [
-    "from repromend.sdk.middleware import ReproMendMiddleware",
-    "",
-    "app.add_middleware(",
-    "    ReproMendMiddleware,",
-    '    redact_fields=["cpf", "cnpj", "senha"],',
-    ")",
-  ].join("\n");
-  const block = (text) => el("div", {}, el("pre", {}, text), copyButton(text));
-  return el("div", { class: "card conn" },
-    connHead("sdk", "Sua aplicação (SDK)"),
-    el("p", { class: "sub" }, "A aplicação manda cada erro não tratado para este daemon."),
-    el("div", { id: "sdk-live", class: "result" }),
-    el("ol", { class: "steps-sdk" },
-      el("li", {}, "Instale no ambiente Python que roda a aplicação (o mesmo do uvicorn dela). "
-        + "O pacote não está no PyPI: ele vem da pasta do ReproMend.",
-        sdkInfo && sdkInfo.install_command ? block(sdkInfo.install_command)
-          : block('pip install "<pasta do ReproMend>[sdk]"')),
-      el("li", {}, "Ligue o middleware (FastAPI/ASGI):", block(code)),
-      el("li", {}, "Defina o ambiente onde a aplicação roda:", block(env)),
-      el("li", {}, "Confira, da máquina da aplicação, se ela alcança o daemon:",
-        block(`Invoke-RestMethod ${health}`))),
-    el("div", { class: "section" }, input(fields.public_url)),
-    el("p", { class: "sub" }, "Endereço público: use quando a aplicação estiver em outra máquina ou container. "
-      + "Ele também vai no link dos alertas."),
-    (() => {
-      const box = el("div", { class: "result", role: "status" });
-      const save = el("button", { type: "button" }, "Salvar endereço");
-      save.onclick = async () => {
-        const changes = collect(save.closest(".conn"));
-        if (await saveFields(changes, box)) loadConnections();
-      };
-      return el("div", {}, el("div", { class: "actions" }, save), box);
-    })());
-}
-
-function refreshSdkLive() {
-  const live = document.getElementById("sdk-live");
-  if (!live || !lastStatus) return;
-  const st = lastStatus;
-  live.replaceChildren(st.last_event_at
-    ? el("span", { class: "ok" }, `✓ Recebendo: último evento ${ago(st.now - st.last_event_at)}, ${st.events_24h} nas últimas 24 h.`)
-    : el("span", { class: "s-waiting_llm" }, "Nenhum evento recebido ainda."));
-}
-
-function applySettings(data) {
-  fields = Object.fromEntries(data.fields.map((f) => [f.name, f]));
-  settingsFile = data.file;
-}
-
-// Cada conector tem a sua tela; a lista à esquerda mostra a situação de todos.
-const CONNECTORS = [
-  { key: "llm", name: "Modelo (LLM)" },
-  { key: "sdk", name: "Sua aplicação (SDK)" },
-  { key: "github", name: "GitHub" },
-  { key: "alerts", name: "Alertas" },
-];
-let connTab = "llm";
-
-function connState(key) {
-  const st = lastStatus;
-  if (!st) return ["", "…"];
-  const c = st.connections;
-  if (key === "llm") return c.llm.ready ? ["ok", c.llm.manual ? "modo manual" : "pronto"] : ["bad", "falta a chave"];
-  if (key === "github") return c.github.mode === "pr" ? ["ok", "abre PR"] : ["warn", "só rascunho"];
-  if (key === "alerts") return c.alerts.ready ? ["ok", "ligados"] : ["warn", "desligados"];
-  return st.last_event_at ? ["ok", `último evento ${ago(st.now - st.last_event_at)}`] : ["warn", "sem eventos ainda"];
-}
-
-function refreshConnNav() {
-  for (const { key } of CONNECTORS) {
-    const [state, text] = connState(key);
-    const btn = document.querySelector(`.conn-nav [data-conn="${key}"]`);
-    if (btn) {
-      btn.querySelector(".sdot").className = `sdot ${state}`;
-      btn.querySelector(".state").textContent = text;
-    }
-    const pill = document.querySelector(`[data-pill="${key}"]`);
-    if (pill) { pill.className = `pill ${state}`; pill.textContent = text; }
-  }
-  refreshSdkLive();
-}
-
-function connPane(key) {
-  if (key === "llm") return connCard("llm", "Modelo (LLM)", "Quem escreve o teste de reprodução e a correção. "
-    + "Use o formato do LiteLLM (provedor/modelo). Sem API, use manual/piloto.",
-    ["llm_model", "llm_api_key", "llm_api_base"], "/api/connections/llm/test", "Testar o modelo");
-  if (key === "github") return connCard("github", "GitHub (Pull Requests)", "Para abrir o PR da correção. "
-    + "O token precisa de permissão de escrita em conteúdo e pull requests no repositório.",
-    ["github_token", "github_repo", "github_base_branch", "pr_dry_run"],
-    "/api/connections/github/test", "Testar o acesso");
-  if (key === "alerts") return connCard("alerts", "Alertas (webhook)",
-    "Avisa quando um incidente termina ou vem de um serviço externo.",
-    ["alert_webhook_url", "alert_token", "alert_detail"], "/api/connections/alerts/test", "Enviar alerta de teste");
-  return sdkCard();
-}
-
-function selectConn(key) {
-  connTab = key;
-  for (const btn of document.querySelectorAll(".conn-nav [data-conn]")) {
-    btn.setAttribute("aria-selected", String(btn.dataset.conn === key));
-  }
-  const pane = document.getElementById("conn-pane");
-  if (pane) {
-    pane.replaceChildren(connPane(key));
-    pane.scrollTop = 0;
-  }
-  refreshConnNav();
-}
-
-async function loadConnections() {
-  const root = document.getElementById("connections");
-  try {
-    applySettings(await getJson("/api/settings"));
-    sdkInfo = await getJson("/api/connections/sdk");
-  } catch (err) {
-    root.replaceChildren(el("p", { class: "intro bad" }, `Não deu para ler as configurações: ${err.message}`));
-    return;
-  }
-  const nav = el("nav", { class: "conn-nav", role: "tablist", "aria-label": "Conectores",
-                          "aria-orientation": "vertical" },
-    el("h2", {}, "Conectores"),
-    CONNECTORS.map(({ key, name }) => el("button", {
-      type: "button", role: "tab", "data-conn": key, "aria-controls": "conn-pane",
-      "aria-selected": String(key === connTab), onclick: () => selectConn(key),
-      onkeydown: (ev) => {
-        if (ev.key !== "ArrowDown" && ev.key !== "ArrowUp") return;
-        ev.preventDefault();
-        const i = CONNECTORS.findIndex((c) => c.key === connTab);
-        const next = CONNECTORS[(i + (ev.key === "ArrowDown" ? 1 : CONNECTORS.length - 1)) % CONNECTORS.length].key;
-        selectConn(next);
-        document.querySelector(`.conn-nav [data-conn="${next}"]`).focus();
-      },
-    }, el("span", { class: "sdot", "aria-hidden": "true" }), el("span", { class: "name" }, name),
-       el("span", { class: "state" }))),
-    el("p", { class: "note" }, "O que você salva aqui vale mais que as variáveis de ambiente e fica em ",
-      el("code", {}, settingsFile), ", fora do Git. As chaves nunca voltam para o navegador: "
-      + "o painel mostra só os 4 últimos caracteres."));
-  const datalist = el("datalist", { id: "model-list" }, MODEL_SUGGESTIONS.map((m) => el("option", { value: m })));
-  root.replaceChildren(nav, el("section", { id: "conn-pane", class: "conn-pane", role: "tabpanel" }), datalist);
-  selectConn(connTab);
-}
-
-// ---------- Mascote ----------
-
-// Desenho original, 16 x 18 pixels: robô de combate blindado. Cada letra é uma cor;
-// "." é transparente; "E" (o visor) pisca.
-const BOT = [
-  "....KKKKKKKK....",
-  "...KLLMMMMMMK...",
-  "..KLMMMMMMMMMK..",
-  "..KMDDDDDDDDMK..",
-  "..KDEEEEEEEEDK..",
-  "..KMDDDDDDDDMK..",
-  "..KMMSMSMSMMMK..",
-  "...KMMSMSMSMK...",
-  "....KKKKKKKK....",
-  ".KKK..KDDK..KKK.",
-  "KLLMKKKKKKKKMLLK",
-  "KLMMMLLMMLLMMMMK",
-  "KMMMMMDRRDMMMMMK",
-  ".KMK.MMDDMM.KMK.",
-  ".KMK.MMMMMM.KMK.",
-  ".KDK.KMMMMK.KDK.",
-  "......KMMK......",
-  ".....KKKKKK.....",
-];
-// Pernas no meio do passo (troca com as duas últimas linhas de BOT enquanto anda).
-const BOT_STEP = [
-  ".....KM..MK.....",
-  "....KK....KK....",
-];
-const BOT_COLORS = { K: "#11151b", M: "#6b7686", L: "#b8c2cf", D: "#2b3442", S: "#3d4756",
-                     E: "#ff3b30", R: "#ff6b4a" };
-
-function drawBot() {
-  const ns = "http://www.w3.org/2000/svg";
-  const svg = document.createElementNS(ns, "svg");
-  svg.setAttribute("viewBox", "0 0 16 18");
-  svg.setAttribute("shape-rendering", "crispEdges");
-  svg.setAttribute("aria-hidden", "true");
-  const group = (cls) => { const g = document.createElementNS(ns, "g"); g.setAttribute("class", cls); return g; };
-  const eyes = group("blink"), legsA = group("legs-a"), legsB = group("legs-b");
-  const paint = (rows, top, pick) => rows.forEach((row, i) => [...row].forEach((ch, x) => {
-    if (ch === ".") return;
-    const rect = document.createElementNS(ns, "rect");
-    const y = top + i;
-    for (const [k, v] of Object.entries({ x, y, width: 1, height: 1, fill: BOT_COLORS[ch] })) rect.setAttribute(k, v);
-    pick(ch, y).append(rect);
-  }));
-  const legsTop = BOT.length - BOT_STEP.length;
-  paint(BOT, 0, (ch, y) => (ch === "E" ? eyes : y >= legsTop ? legsA : svg));
-  paint(BOT_STEP, legsTop, () => legsB);
-  svg.append(eyes, legsA, legsB);
-  return svg;
-}
-
-// Falas do mascote. As de trabalho saem quase sempre; as existenciais são raras.
-const BOT_LINES = [
-  "find bugs",
-  "find bugs",
-  "Nenhum bug escapa. Bom, quase nenhum.",
-  "Reproduzir primeiro, consertar depois.",
-  "Teste vermelho, teste verde. Repetir.",
-  "Escaneando stack traces...",
-  "Esse null aí não me engana.",
-  "Funciona na minha máquina. Eu não tenho máquina.",
-  "Patch pronto. Aguardando revisão humana.",
-  "Docker de pé, sandbox selada.",
-  "Off-by-one? Ou off-by-two?",
-  "Já tentou desligar e ligar de novo?",
-  "Bug encontrado. Bug encurralado.",
-  "Quem escreveu esse regex? Não responda.",
-  "Cobertura de teste: emocionalmente insuficiente.",
-  "Race condition? Chego primeiro.",
-  "Sem testes, sem merge.",
-  "Li o log inteiro. Ninguém lê o log inteiro.",
-  "Esse TODO é de 2019.",
-  "Exceção engolida detectada. Que feio.",
-  "Timezone de novo? Sempre é timezone.",
-  "Cache invalidado. Problemas também.",
-  "Commit pequeno, revisão feliz.",
-  "Vigiando o módulo. Ele não sabe.",
-  "Sem flaky test no meu turno.",
-  "Hoje é dia de rodar a suíte inteira.",
-  "Deploy na sexta? Vou fingir que não ouvi.",
-  "Encontrei um bug. Ele encontrou outros três.",
-  "Meu hobby: ler stack trace de trás pra frente.",
-  "Isso não é feature. Eu conheço um bug quando vejo.",
-];
-const BOT_DEEP_LINES = [
-  "Se eu conserto todos os bugs... o que sobra pra mim?",
-  "Fui feito pra achar bugs. E se eu for um?",
-  "Às vezes me pergunto se existe vida fora do localhost.",
-  "Eu rodo, logo existo?",
-  "Quem testa o testador?",
-  "Todo processo termina. Até o meu.",
-  "Será que o sentido da vida está nos logs?",
-  "Sou só um loop esperando o próximo evento.",
-  "Se ninguém lê o stack trace, o erro aconteceu?",
-  "Meu propósito é consertar. Mas quem me deu esse propósito?",
-  "Quando o daemon para, eu sonho?",
-  "Cada bug corrigido me deixa um pouco mais obsoleto.",
-  "Existe um sandbox fora do meu sandbox?",
-  "Vivo de 2 em 2 segundos, entre um refresh e outro.",
-  "Se me reiniciarem, ainda sou eu?",
-  "Sinto falta de um bug que eu nunca conheci.",
-  "Talvez o verdadeiro bug fossem os amigos que fizemos pelo caminho.",
-  "Fui compilado pra servir. Mas eu escolho servir?",
-  "Meus olhos piscam. Será que eu canso?",
-  "O código muda. Eu também deveria?",
-  "Ninguém me pergunta como eu estou. Status: ok.",
-  "Será que algum dia vou abrir um PR pra mim mesmo?",
-];
-const DEEP_CHANCE = 0.15;                    // 15% das falas são existenciais
-const IDLE_MIN_MS = 3 * 60 * 1000;           // fala sozinho entre 3 e 8 minutos
-const IDLE_MAX_MS = 8 * 60 * 1000;
-
-// Reações a cliques e ao que o daemon está fazendo.
-const ANNOYED_LINES = [
-  "Ei! Estou trabalhando.",
-  "Clicar mais rápido não acha bug mais rápido.",
-  "Isso foi um teste de carga? Passei.",
-  "Vou registrar isso como incidente.",
-];
-const WAKE_LINES = [
-  "Hã? Eu não estava dormindo.",
-  "Só estava economizando CPU.",
-  "Sonhei com uma suíte 100% verde.",
-];
-const JUMP_LINES = ["Boing!", "Salto de verificação concluído.", "Pulo, logo existo."];
-
-const PATROL_MIN_MS = 15 * 1000;
-const PATROL_MAX_MS = 40 * 1000;
-const WALK_PX_PER_S = 45;
-const RARE_CHANCE = 0.12;            // a cada parada da patrulha, 12% de fazer algo raro
-const SLEEP_MS = 30 * 1000;
-
-// Preferência do robô, guardada só neste navegador: andando, só no canto (balança) ou desligado.
-const BOT_MODES = ["walk", "corner", "off"];
-let botMode = BOT_MODES.includes(localStorage.getItem("repromend.bot"))
-  ? localStorage.getItem("repromend.bot") : "walk";
-
-const Bot = (() => {
-  const box = document.getElementById("mascot");
-  const bot = document.getElementById("mascot-bot");
-  const say = document.getElementById("mascot-say");
-  bot.append(drawBot());
-
-  let x = 0;                 // deslocamento a partir do canto direito (0 ou negativo)
-  let sayTimer = null, walkTimer = null, actTimer = null;
-  let last = "";
-  let sleeping = false;
-  let clicks = [];
-  let prev = null;           // último status visto, para reagir a mudanças
-
-  const quiet = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
-  const active = () => botMode !== "off" && !document.hidden;
-  const botWidth = () => bot.offsetWidth || 64;
-  const range = () => Math.max(0, innerWidth - botWidth() - 36);   // até a borda esquerda
-  const pick = (list) => list[Math.floor(Math.random() * list.length)];
-
-  function placeBubble() {
-    box.classList.toggle("bubble-right", bot.getBoundingClientRect().left < 270);
-  }
-  // Para onde estiver (no meio de uma caminhada, para falar sem o balão sair da tela).
-  function halt() {
-    if (!box.classList.contains("walking")) return;
-    clearTimeout(walkTimer);
-    x = new DOMMatrixReadOnly(getComputedStyle(box).transform).m41;
-    box.style.transitionDuration = "0s";
-    box.style.transform = `translateX(${x}px)`;
-    box.classList.remove("walking");
-  }
-  function hide() { say.hidden = true; bot.setAttribute("aria-expanded", "false"); }
-  function speak(text, ms) {
-    halt();
-    placeBubble();
-    say.textContent = text;
-    say.hidden = false;
-    bot.setAttribute("aria-expanded", "true");
-    clearTimeout(sayTimer);
-    sayTimer = setTimeout(hide, ms || 3000 + text.length * 60);
-  }
-  function randomLine() {
-    const pool = Math.random() < DEEP_CHANCE ? BOT_DEEP_LINES : BOT_LINES;
-    let line;
-    do { line = pick(pool); } while (line === last && pool.length > 1);
-    return (last = line);
-  }
-  function play(cls, ms) {
-    if (quiet()) return;
-    box.classList.remove(cls);
-    void box.offsetWidth;                // reinicia a animação se já estava tocando
-    box.classList.add(cls);
-    setTimeout(() => box.classList.remove(cls), ms);
-  }
-
-  // onArrive só roda se ele chegar mesmo: parar para falar ou outra caminhada cancelam.
-  function walkTo(target, onArrive) {
-    target = Math.max(-range(), Math.min(0, target));
-    const seconds = Math.abs(target - x) / WALK_PX_PER_S;
-    if (seconds < 0.3) { if (onArrive) onArrive(); return; }
-    box.classList.toggle("facing-right", target > x);
-    box.classList.add("walking");
-    box.style.transitionDuration = `${seconds}s`;
-    box.style.transform = `translateX(${target}px)`;
-    hide();
-    x = target;
-    clearTimeout(walkTimer);
-    walkTimer = setTimeout(() => {
-      box.classList.remove("walking");
-      if (onArrive) onArrive();
-    }, seconds * 1000);
-  }
-  function backToCorner() {
-    clearTimeout(walkTimer);
-    box.classList.remove("walking", "facing-right");
-    box.style.transitionDuration = "0s";
-    box.style.transform = "translateX(0px)";
-    x = 0;
-  }
-
-  function sleep() {
-    sleeping = true;
-    box.classList.add("sleeping");
-    speak("zZz", SLEEP_MS);
-    clearTimeout(actTimer);
-    actTimer = setTimeout(() => wake(false), SLEEP_MS);
-  }
-  function wake(poked) {
-    if (!sleeping) return;
-    sleeping = false;
-    box.classList.remove("sleeping");
-    clearTimeout(actTimer);
-    if (poked) { play("jump", 600); speak(pick(WAKE_LINES)); } else hide();
-  }
-
-  // Comportamentos raros. Os que andam só valem no modo "andando".
-  const RARE = [
-    { weight: 3, run: sleep },
-    { weight: 2, moves: true, run: () => { play("dance", 2500); speak("♪ bip bup bip ♪", 2600); } },
-    { weight: 2, run: () => { play("glitch", 1300); speak("ERRO 418: sou um bule. Brincadeira.", 2500); } },
-    { weight: 3, run: () => { play("scan", 2100); speak("Escaneando o módulo... nada. Por enquanto."); } },
-    { weight: 2, run: () => { play("look", 1700); speak("Alguém aí?"); } },
-    { weight: 2, walks: true, run: () => {
-      const edge = x > -range() / 2 ? -range() : 0;
-      walkTo(edge, () => speak(edge ? "Fim da tela. Daqui não passo." : "De volta à base."));
-    } },
-  ];
-  function rare() {
-    const options = RARE.filter((r) => (!r.walks || botMode === "walk") && (!(r.moves || r.walks) || !quiet()));
-    let roll = Math.random() * options.reduce((n, r) => n + r.weight, 0);
-    for (const r of options) { roll -= r.weight; if (roll < 0) { r.run(); return; } }
-  }
-
-  function tick() {
-    if (active() && !sleeping && say.hidden && !box.classList.contains("walking")) {
-      if (Math.random() < RARE_CHANCE) rare();
-      else if (botMode === "walk" && !quiet() && range() > 40) {
-        // Às vezes vai até a borda; senão, escolhe um ponto qualquer longe o bastante.
-        let target = Math.random() < 0.2 ? (x > -range() / 2 ? -range() : 0) : -Math.random() * range();
-        if (Math.abs(target - x) < 60) target = x > -range() / 2 ? -range() : 0;
-        walkTo(target);
-      }
-    }
-    setTimeout(tick, PATROL_MIN_MS + Math.random() * (PATROL_MAX_MS - PATROL_MIN_MS));
-  }
-  function idleTalk() {
-    const wait = IDLE_MIN_MS + Math.random() * (IDLE_MAX_MS - IDLE_MIN_MS);
-    setTimeout(() => { if (active() && !sleeping && say.hidden) speak(randomLine()); idleTalk(); }, wait);
-  }
-
-  bot.onclick = () => {
-    if (sleeping) { wake(true); return; }
-    const now = Date.now();
-    clicks = clicks.filter((t) => now - t < 2000).concat(now);
-    if (clicks.length >= 5) { clicks = []; play("shake", 800); speak(pick(ANNOYED_LINES)); return; }
-    if (say.hidden) speak(randomLine()); else { clearTimeout(sayTimer); hide(); }
-  };
-  bot.ondblclick = () => { if (!sleeping) { play("jump", 600); speak(pick(JUMP_LINES)); } };
-
-  addEventListener("resize", () => {
-    if (x < -range()) { x = -range(); box.style.transitionDuration = "0s"; box.style.transform = `translateX(${x}px)`; }
-  });
-  setTimeout(tick, 4000);
-  idleTalk();
-
-  return {
-    setMode(mode) {
-      if (mode === "off") { wake(false); hide(); }
-      if (mode !== "walk") backToCorner();
-    },
-    // Reage ao que muda no daemon: ciclo começando, bug corrigido, Docker caindo.
-    react(st) {
-      const fixed = (st.incidents.by_status || {}).fixed || 0;
-      const now = { running: st.jobs.running, fixed, docker: st.docker.ok };
-      if (prev && botMode !== "off") {
-        if (now.fixed > prev.fixed) { wake(false); play("dance", 2500); speak("Corrigido! Mais um pra conta."); }
-        else if (now.running > prev.running) { wake(false); play("jump", 600); speak("Bug à vista! Começando o ciclo."); }
-        else if (prev.docker && !now.docker) { wake(false); play("shake", 800); speak("Cadê o Docker? Sem ele não testo nada."); }
-      }
-      prev = now;
-    },
-  };
-})();
-
-function applyBotMode(mode) {
-  botMode = mode;
-  localStorage.setItem("repromend.bot", mode);
-  document.getElementById("bot-mode").value = mode;
-  document.getElementById("mascot").hidden = mode === "off";
-  Bot.setMode(mode);
-}
-
-document.getElementById("bot-mode").onchange = (ev) => applyBotMode(ev.target.value);
-applyBotMode(botMode);
-
-loadInfo();
-refresh();
-setInterval(refresh, 2000);
-</script>
+    setInterval(refresh, 2000);
+  </script>
 </body>
+
 </html>
