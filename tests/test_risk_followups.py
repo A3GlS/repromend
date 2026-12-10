@@ -1,7 +1,9 @@
 """Os cinco riscos que ficaram da revisão de segurança: prompt, alertas, Postgres, fila e PR."""
 
+import os
 import re
 import threading
+import time
 from pathlib import Path
 from typing import Any
 
@@ -293,12 +295,13 @@ def test_postgres_runs_without_root_or_capabilities() -> None:
     runner = SandboxRunner.__new__(SandboxRunner)
     containers = _FakeContainers()
     runner.client = type("C", (), {"containers": containers})()
+    runner.labels = {SANDBOX_LABEL: "daemon-x"}
     pg = runner._start_postgres("cg-pg-x", "net", PostgresServiceConfig())
     kwargs = containers.kwargs
     assert kwargs["user"] == "postgres"
     assert kwargs["cap_drop"] == ["ALL"]
     assert kwargs["security_opt"] == ["no-new-privileges:true"]
-    assert kwargs["labels"] == {SANDBOX_LABEL: "1"}
+    assert kwargs["labels"] == {SANDBOX_LABEL: "daemon-x"}
     assert "mode=1777" in kwargs["tmpfs"]["/var/lib/postgresql/data"]
     assert kwargs["environment"]["PGDATA"] == "/var/lib/postgresql/data/pgdata"
 
@@ -306,7 +309,7 @@ def test_postgres_runs_without_root_or_capabilities() -> None:
     assert pg.commands[0][:3] == ["pg_isready", "-h", "127.0.0.1"]
 
 
-def test_remove_orphans_only_touches_labelled_resources() -> None:
+def test_remove_orphans_only_touches_this_instance() -> None:
     seen: dict[str, Any] = {}
 
     class _Item:
@@ -325,26 +328,16 @@ def test_remove_orphans_only_touches_labelled_resources() -> None:
             return [_Item(self.kind)]
 
     client = type("C", (), {"containers": _List("container"), "networks": _List("network")})()
-    assert remove_orphans(client) == 2  # type: ignore[arg-type]
-    assert seen["container"] == {"label": SANDBOX_LABEL}
-    assert seen["network"] == {"label": SANDBOX_LABEL}
+    assert remove_orphans("daemon-abc", client) == 2  # type: ignore[arg-type]
+    assert seen["container"] == {"label": f"{SANDBOX_LABEL}=daemon-abc"}
+    assert seen["network"] == {"label": f"{SANDBOX_LABEL}=daemon-abc"}
 
 
 # --- 4. Fila depois de reinício ---
 
 
-def test_pending_incidents_are_resumed_in_order(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
+def _resume_setup(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> tuple[EventStore, list[str]]:
     store = EventStore(tmp_path)
-    for event_id in ("a1", "b2", "c3", "d4"):
-        store.save_event(_event(event_id=event_id))
-    store.append_progress("a1", "sandbox_started")  # parou no meio
-    store.append_progress("b2", "queued")  # estava na fila
-    store.append_progress("c3", "error", {"message": "boom"})  # já terminou com erro
-    store.save_outcome("d4", "estoque-guardian", HealingOutcome(status="fixed", iterations_used=1))
-    assert store.pending_event_ids() == ["a1", "b2"]
-
     scope = tmp_path / "agent-scope.yaml"
     scope.write_text(
         "version: 1\nagents:\n  - name: estoque-guardian\n"
@@ -355,12 +348,57 @@ def test_pending_incidents_are_resumed_in_order(
     ran: list[str] = []
     monkeypatch.setattr(api, "SCOPE_FILE", scope)
     monkeypatch.setattr(api, "event_store", store)
-    monkeypatch.setattr(api, "remove_orphans", lambda: 0)
     monkeypatch.setattr(api, "_run_healing_job", lambda event: ran.append(event.event_id))
+    return store, ran
+
+
+def test_pending_incidents_are_resumed_in_order(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    store, ran = _resume_setup(tmp_path, monkeypatch)
+    for event_id in ("a1", "b2", "c3", "d4"):
+        store.save_event(_event(event_id=event_id))
+    store.append_progress("a1", "sandbox_started")  # parou no meio
+    store.append_progress("b2", "queued")  # estava na fila
+    store.append_progress("c3", "error", {"message": "boom"})  # já terminou com erro
+    store.save_outcome("d4", "estoque-guardian", HealingOutcome(status="fixed", iterations_used=1))
+    assert store.pending_event_ids() == ["a1", "b2"]
 
     assert api.resume_pending_jobs() == ["a1", "b2"]
     assert ran == ["a1", "b2"]
     assert store.read_progress("a1")[-1]["step"] == "resumed"
+
+
+def test_old_or_crash_looping_incidents_are_not_resumed(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    store, ran = _resume_setup(tmp_path, monkeypatch)
+    for event_id in ("velho", "loop", "novo"):
+        store.save_event(_event(event_id=event_id))
+    two_days_ago = time.time() - 48 * 3600
+    os.utime(store.events_dir / "velho.json", (two_days_ago, two_days_ago))
+    for _ in range(api.MAX_RESUMES):
+        store.append_progress("loop", "resumed", {"reason": "daemon reiniciado"})
+
+    assert api.resume_pending_jobs() == ["novo"]
+    assert ran == ["novo"]
+    assert "mais de 24 h" in store.read_progress("velho")[-1]["message"]
+    assert "interrompido 3 vezes" in store.read_progress("loop")[-1]["message"]
+    assert store.pending_event_ids() == ["novo"]  # os outros saíram da fila (erro)
+
+
+def test_sandbox_leftovers_are_removed_before_serving(monkeypatch: pytest.MonkeyPatch) -> None:
+    order: list[str] = []
+    monkeypatch.setattr(api, "RESUME_ON_START", True)
+    monkeypatch.setattr(api, "remove_orphans", lambda instance: order.append(instance) or 0)
+    started = threading.Event()
+    monkeypatch.setattr(api, "resume_pending_jobs", lambda: started.set())
+    from fastapi.testclient import TestClient
+
+    with TestClient(api.app, base_url="http://127.0.0.1:8787", client=("127.0.0.1", 1)):
+        assert order == [api.SANDBOX_INSTANCE]  # já limpou quando o servidor ficou pronto
+        assert started.wait(5)
+    assert api.SANDBOX_INSTANCE.startswith("daemon-")
 
 
 # --- 5. Mesmo incidente com PR real de novo ---
@@ -375,13 +413,21 @@ class _Ref:
 
 
 class _PR:
-    def __init__(self, state: str) -> None:
+    def __init__(self, state: str, files: list[str]) -> None:
         self.state = state
+        self.files = files
+
+    def get_files(self) -> list[Any]:
+        return [type("F", (), {"filename": name})() for name in self.files]
+
+
+SERVICE = "app/modules/estoque/service.py"
+ROUTES = "app/modules/estoque/routes.py"
 
 
 class _Repo:
-    def __init__(self, existing: dict[str, list[str]]) -> None:
-        # branch -> estados dos PRs que já saíram dela
+    def __init__(self, existing: dict[str, list[tuple[str, list[str]]]]) -> None:
+        # branch -> PRs que já saíram dela: (estado, arquivos alterados)
         self.existing = existing
         self.created: list[str] = []
         self.reset: list[tuple[str, str, bool]] = []
@@ -395,7 +441,7 @@ class _Repo:
 
     def get_pulls(self, state: str, head: str) -> list[_PR]:
         assert state == "all" and head.startswith("Boarreto:")
-        return [_PR(s) for s in self.existing.get(head.split(":", 1)[1], [])]
+        return [_PR(s, f) for s, f in self.existing.get(head.split(":", 1)[1], [])]
 
     def get_git_ref(self, ref: str) -> _Ref:
         return _Ref(self, ref.removeprefix("heads/"))
@@ -403,48 +449,60 @@ class _Repo:
 
 def test_new_branch_when_nothing_exists() -> None:
     repo = _Repo({})
-    assert prepare_branch(repo, "repromend/a/fp", "base") == ("repromend/a/fp", None)
+    plan = prepare_branch(repo, "repromend/a/fp", "base", {SERVICE})
+    assert (plan.name, plan.open_pr, plan.superseded) == ("repromend/a/fp", None, [])
     assert repo.created == ["repromend/a/fp"]
 
 
-def test_open_pr_is_reused() -> None:
-    repo = _Repo({"repromend/a/fp": ["open"]})
-    name, pr = prepare_branch(repo, "repromend/a/fp", "base")
-    assert name == "repromend/a/fp" and pr is not None and pr.state == "open"
+def test_open_pr_is_reused_when_the_new_patch_covers_its_files() -> None:
+    repo = _Repo({"repromend/a/fp": [("open", [SERVICE])]})
+    plan = prepare_branch(repo, "repromend/a/fp", "base", {SERVICE, ROUTES})
+    assert plan.name == "repromend/a/fp" and plan.open_pr is not None
     assert repo.created == [] and repo.reset == []
 
 
+def test_open_pr_with_other_files_is_superseded() -> None:
+    # A tentativa anterior mexeu em routes.py; a nova não: reaproveitar deixaria a mudança
+    # antiga de routes.py no PR.
+    repo = _Repo({"repromend/a/fp": [("open", [SERVICE, ROUTES])]})
+    plan = prepare_branch(repo, "repromend/a/fp", "base", {SERVICE})
+    assert plan.name == "repromend/a/fp-2" and plan.open_pr is None
+    assert len(plan.superseded) == 1
+    assert repo.created == ["repromend/a/fp-2"]
+
+
 def test_closed_pr_gets_a_new_branch() -> None:
-    repo = _Repo({"repromend/a/fp": ["closed"], "repromend/a/fp-2": ["closed"]})
-    assert prepare_branch(repo, "repromend/a/fp", "base") == ("repromend/a/fp-3", None)
+    repo = _Repo(
+        {"repromend/a/fp": [("closed", [SERVICE])], "repromend/a/fp-2": [("closed", [SERVICE])]}
+    )
+    plan = prepare_branch(repo, "repromend/a/fp", "base", {SERVICE})
+    assert (plan.name, plan.open_pr) == ("repromend/a/fp-3", None)
     assert repo.reset == []
 
 
 def test_leftover_branch_without_pr_is_reset_to_base() -> None:
     repo = _Repo({"repromend/a/fp": []})
-    assert prepare_branch(repo, "repromend/a/fp", "base") == ("repromend/a/fp", None)
+    plan = prepare_branch(repo, "repromend/a/fp", "base", {SERVICE})
+    assert (plan.name, plan.open_pr) == ("repromend/a/fp", None)
     assert repo.reset == [("repromend/a/fp", "base", True)]
 
 
-def test_other_github_errors_are_not_swallowed() -> None:
+@pytest.mark.parametrize(
+    "error",
+    [
+        GithubException(403, {"message": "forbidden"}, None),
+        GithubException(422, {"message": "Reference name is invalid"}, None),
+    ],
+)
+def test_other_github_errors_are_not_swallowed(error: GithubException) -> None:
     repo = _Repo({})
 
     def boom(ref: str, sha: str) -> None:
-        raise GithubException(403, {"message": "forbidden"}, None)
+        raise error
 
     repo.create_git_ref = boom  # type: ignore[method-assign]
     with pytest.raises(GithubException):
-        prepare_branch(repo, "repromend/a/fp", "base")
-
-
-def test_resume_thread_is_started_by_lifespan(monkeypatch: pytest.MonkeyPatch) -> None:
-    started = threading.Event()
-    monkeypatch.setattr(api, "RESUME_ON_START", True)
-    monkeypatch.setattr(api, "resume_pending_jobs", lambda: started.set())
-    from fastapi.testclient import TestClient
-
-    with TestClient(api.app, base_url="http://127.0.0.1:8787", client=("127.0.0.1", 1)):
-        assert started.wait(5)
+        prepare_branch(repo, "repromend/a/fp", "base", {SERVICE})
 
 
 def test_manual_prompts_left_by_a_restart_are_marked(tmp_path: Path) -> None:

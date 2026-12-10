@@ -8,7 +8,6 @@ from typing import Any
 
 import pytest
 from fastapi.testclient import TestClient
-from pydantic import ValidationError
 
 from repromend.daemon import api
 from repromend.daemon.cooldown import CooldownStore
@@ -62,10 +61,12 @@ def test_extra_keys_also_match_with_hyphen() -> None:
 # --- Evento: commit_sha e limites ---
 
 
-@pytest.mark.parametrize("bad", ["-c core.pager=evil", "--orphan=x", "a..b", "", "x y"])
-def test_commit_sha_rejects_git_options_and_ranges(bad: str) -> None:
-    with pytest.raises(ValidationError):
-        _event(commit_sha=bad)
+@pytest.mark.parametrize(
+    "bad", ["-c core.pager=evil", "--orphan=x", "a..b", "", "x y", "1.0+build.5"]
+)
+def test_commit_sha_outside_the_pattern_becomes_head(bad: str) -> None:
+    # Vira HEAD em vez de recusar: recusar quebrava o SDK (ver test_sdk_never_replaces...).
+    assert _event(commit_sha=bad).commit_sha == "HEAD"
 
 
 @pytest.mark.parametrize("good", ["HEAD", "8dfb8d9", "a" * 40, "main", "feature/x-1.2"])

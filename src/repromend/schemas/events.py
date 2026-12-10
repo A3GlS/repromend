@@ -70,8 +70,11 @@ class ErrorEvent(BaseModel):
     @field_validator("commit_sha")
     @classmethod
     def _safe_commit(cls, value: str) -> str:
+        # Fora do padrão vira "HEAD" em vez de recusar o evento: o SDK monta este modelo
+        # dentro do `except` da aplicação, e um REPROMEND_COMMIT_SHA como "1.0+build.5"
+        # trocava a exceção dela por um ValidationError (e o incidente se perdia).
         if not COMMIT_REF.fullmatch(value) or ".." in value:
-            raise ValueError("commit_sha deve ser um hash ou nome de ref do git")
+            return "HEAD"
         return value
 
     @field_validator("exception_message")

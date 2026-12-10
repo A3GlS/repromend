@@ -110,34 +110,52 @@ def build_pr_description(
 MAX_BRANCH_ATTEMPTS = 20
 
 
-def prepare_branch(repo: Any, branch_name: str, base_sha: str) -> tuple[str, Any | None]:
+class BranchPlan(BaseModel):
+    model_config = {"arbitrary_types_allowed": True}
+
+    name: str
+    # PR aberto que vai receber os commits novos (o mesmo incidente rodou de novo).
+    open_pr: Any | None = None
+    # PRs abertos que não dava para reaproveitar e que o PR novo substitui.
+    superseded: list[Any] = []
+
+
+def prepare_branch(
+    repo: Any, branch_name: str, base_sha: str, patch_paths: set[str] | None = None
+) -> BranchPlan:
     """Branch para o PR do incidente, sem atropelar o que já está no GitHub.
 
     - não existe: cria a partir da base;
-    - tem PR aberto: reaproveita (devolve o PR, que recebe os commits novos);
-    - teve PR fechado ou mergeado: usa `<branch>-2`, `-3`... para não reescrever o histórico
-      que alguém revisou;
+    - tem PR aberto que só mexe em arquivos do patch novo: reaproveita (os commits novos
+      sobrescrevem todos eles);
+    - tem PR aberto com outros arquivos (sobrariam mudanças da tentativa anterior), ou teve
+      PR fechado ou mergeado: usa `<branch>-2`, `-3`... sem reescrever o que foi revisado;
     - existe sem PR nenhum (sobra de um ciclo interrompido): volta para a base e reaproveita.
     """
     from github import GithubException
 
     owner = repo.owner.login
+    superseded: list[Any] = []
     for attempt in range(1, MAX_BRANCH_ATTEMPTS + 1):
         name = branch_name if attempt == 1 else f"{branch_name}-{attempt}"
         try:
             repo.create_git_ref(ref=f"refs/heads/{name}", sha=base_sha)
-            return name, None
+            return BranchPlan(name=name, superseded=superseded)
         except GithubException as exc:
-            if exc.status != 422:  # 422: a ref já existe
+            if exc.status != 422 or "already exists" not in str(exc.data).lower():
                 raise
         pulls = list(repo.get_pulls(state="all", head=f"{owner}:{name}"))
         open_pr = next((pr for pr in pulls if pr.state == "open"), None)
         if open_pr is not None:
-            return name, open_pr
+            changed = {changed_file.filename for changed_file in open_pr.get_files()}
+            if patch_paths is None or changed <= patch_paths:
+                return BranchPlan(name=name, open_pr=open_pr, superseded=superseded)
+            superseded.append(open_pr)
+            continue
         if not pulls:
             repo.get_git_ref(f"heads/{name}").edit(sha=base_sha, force=True)
-            return name, None
-    raise RuntimeError(f"{branch_name} e as variações -2..-{MAX_BRANCH_ATTEMPTS} já têm PR fechado")
+            return BranchPlan(name=name, superseded=superseded)
+    raise RuntimeError(f"{branch_name} e as variações -2..-{MAX_BRANCH_ATTEMPTS} já têm PR")
 
 
 class GitHubPRCreator:
@@ -202,11 +220,14 @@ class GitHubPRCreator:
         repo = gh.get_repo(self.repo_full_name)
 
         base_sha = repo.get_git_ref(f"heads/{self.base_branch}").object.sha
-        branch_name, open_pr = prepare_branch(repo, branch_name, base_sha)
+        # Só o prefixo "./": lstrip("./") tirava o ponto de ".github/" e de ".env".
+        clean_patches = {
+            normalize_repo_path(path): content for path, content in outcome.patches.items()
+        }
+        plan = prepare_branch(repo, branch_name, base_sha, set(clean_patches))
+        branch_name, open_pr = plan.name, plan.open_pr
 
-        for rel_path, content in sorted(outcome.patches.items()):
-            # Só o prefixo "./": lstrip("./") tirava o ponto de ".github/" e de ".env".
-            clean_path = normalize_repo_path(rel_path)
+        for clean_path, content in sorted(clean_patches.items()):
             commit_msg = f"fix({agent_name}): update {clean_path} for incident {event.event_id[:8]}"
             try:
                 existing = repo.get_contents(clean_path, ref=branch_name)
@@ -252,6 +273,16 @@ class GitHubPRCreator:
         except GithubException:
             # Labels opcionais não devem falhar a abertura do PR
             pass
+
+        for old in plan.superseded:
+            # Não fecha nada sozinho: quem revisou o PR antigo decide.
+            try:
+                old.create_issue_comment(
+                    f"O ReproMend rodou este incidente de novo e abriu o #{pr.number}, com "
+                    "outro conjunto de arquivos. Este PR pode ser fechado."
+                )
+            except GithubException:
+                pass
 
         return PRResult(
             created=True,

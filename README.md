@@ -156,7 +156,7 @@ repromend alert-test
 repromend replay .repromend\events\<id>.json   # reexecuta um incidente salvo (respeita a triagem; --skip-triage ignora)
 ```
 
-Rodar o mesmo incidente de novo com PR real não falha mais por "branch já existe": se o PR dele ainda está aberto, recebe os commits novos. Se foi fechado ou mergeado, sai um PR novo numa branch com sufixo (`-2`, `-3`...).
+Rodar o mesmo incidente de novo com PR real não falha mais por "branch já existe": se o PR dele ainda está aberto e só mexe em arquivos que a correção nova também traz, ele recebe os commits novos. Senão (PR fechado, mergeado ou com outros arquivos), sai um PR novo numa branch com sufixo (`-2`, `-3`...), e o PR antigo que ainda estava aberto ganha um comentário apontando o novo.
 
 Todas as variáveis estão em [`.env.example`](.env.example).
 
@@ -178,7 +178,8 @@ Mais detalhes e como reportar falhas em [SECURITY.md](SECURITY.md).
 
 - Só Python, com aplicações ASGI (FastAPI/Starlette) e testes em `pytest`.
 - O contexto enviado ao modelo é lido da cópia de trabalho do repositório, não do `commit_sha` do incidente; a sandbox, sim, roda no commit do incidente.
-- Os ciclos de correção rodam um de cada vez (`REPROMEND_MAX_CONCURRENT_JOBS`, padrão 1), sem fila externa. Se o daemon reiniciar, ele retoma do começo os incidentes que ficaram sem desfecho (`REPROMEND_RESUME_ON_START`). Um ciclo interrompido no meio pode, então, chamar o modelo de novo.
+- Os ciclos de correção rodam um de cada vez (`REPROMEND_MAX_CONCURRENT_JOBS`, padrão 1), sem fila externa. Se o daemon reiniciar, ele retoma do começo os incidentes das últimas 24 h que ficaram sem desfecho (`REPROMEND_RESUME_ON_START`, `REPROMEND_RESUME_MAX_AGE_HOURS`). Um ciclo interrompido no meio pode, então, chamar o modelo de novo. Depois de duas interrupções no mesmo incidente, ele desiste e marca erro.
+- A prova do RED lê a saída do pytest e ignora o que o teste imprime. Mesmo assim, o teste roda na sandbox e, de propósito, consegue forjar essa saída: quem fecha essa porta é a revisão humana do PR.
 - A proteção contra *prompt injection* reduz o risco, mas não o elimina: um patch influenciado por dados da requisição só é barrado na revisão humana do PR.
 - O mascaramento de dados pessoais reconhece formatos comuns (principalmente brasileiros). Nomes e endereços passam: para não arriscar, use `REPROMEND_ALERT_DETAIL=minimal`.
 

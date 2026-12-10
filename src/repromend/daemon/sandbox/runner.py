@@ -38,29 +38,32 @@ def container_user() -> str | None:
     return f"{getuid()}:{getgid()}"
 
 
-# Marca tudo o que a sandbox cria: se o daemon morrer no meio de um ciclo, o próximo início
-# remove o que sobrou (remove_orphans) sem tocar em containers de outros projetos.
+# Marca tudo o que a sandbox cria com a instância dona (um daemon por pasta de estado):
+# se o daemon morrer no meio de um ciclo, o próximo início remove o que sobrou dele
+# (remove_orphans), sem tocar na sandbox de outro daemon nem de um `repromend replay`.
 SANDBOX_LABEL = "repromend.sandbox"
-SANDBOX_LABELS = {SANDBOX_LABEL: "1"}
+MANUAL_INSTANCE = "manual"
 
 
-def remove_orphans(client: docker.DockerClient | None = None) -> int:
-    """Remove containers e redes da sandbox que sobraram de um daemon interrompido."""
+def remove_orphans(instance: str, client: docker.DockerClient | None = None) -> int:
+    """Remove containers e redes da sandbox desta instância que sobraram de uma interrupção."""
     client = client or docker.from_env()
+    selector = {"label": f"{SANDBOX_LABEL}={instance}"}
     removed = 0
-    for container in client.containers.list(all=True, filters={"label": SANDBOX_LABEL}):
+    for container in client.containers.list(all=True, filters=selector):
         container.remove(force=True, v=True)
         removed += 1
-    for network in client.networks.list(filters={"label": SANDBOX_LABEL}):
+    for network in client.networks.list(filters=selector):
         network.remove()
         removed += 1
     return removed
 
 
 class SandboxRunner:
-    def __init__(self, repo_path: str | Path) -> None:
+    def __init__(self, repo_path: str | Path, instance: str = MANUAL_INSTANCE) -> None:
         self.repo_path = Path(repo_path).resolve()
         self.client = docker.from_env()
+        self.labels = {SANDBOX_LABEL: instance}
 
     def run_validation(
         self,
@@ -89,7 +92,7 @@ class SandboxRunner:
                 name=f"cg-net-{run_id}",
                 driver="bridge",
                 internal=not sandbox_cfg.network_access,
-                labels=SANDBOX_LABELS,
+                labels=self.labels,
             )
 
             env_vars: dict[str, str] = {"PYTHONUNBUFFERED": "1"}
@@ -113,7 +116,7 @@ class SandboxRunner:
                 command="sleep infinity",
                 detach=True,
                 name=f"cg-app-{run_id}",
-                labels=SANDBOX_LABELS,
+                labels=self.labels,
                 network=network.name,
                 working_dir="/workspace",
                 volumes={str(workspace): {"bind": "/workspace", "mode": "rw"}},
@@ -229,7 +232,7 @@ class SandboxRunner:
             network=network_name,
             environment=environment,
             tmpfs=tmpfs_cfg,
-            labels=SANDBOX_LABELS,
+            labels=self.labels,
             user="postgres",
             cap_drop=["ALL"],
             security_opt=["no-new-privileges:true"],

@@ -87,6 +87,7 @@ def injection_hints(event: ErrorEvent) -> list[str]:
 # Em qualquer posição: código, link/imagem ([...]), HTML (<) e tabela. Ênfase (_, *) fica:
 # não é risco, e escapar deixaria ilegível o texto cru (o rascunho local do PR).
 _MD_SPECIAL = re.compile(r"([\\`\[\]<|])")
+_URL = re.compile(r"((?:[A-Za-z][A-Za-z0-9+.-]*://|www\.)[^\s<>`]+)", re.IGNORECASE)
 # Só no começo da linha: cabeçalho, citação e lista.
 _MD_LINE_START = re.compile(r"^(\s*)([#>+-])", re.MULTILINE)
 
@@ -95,7 +96,13 @@ def md_text(text: str | None, limit: int = 2_000) -> str:
     """Texto de fora como Markdown inerte: sem link, imagem, HTML, cabeçalho nem menção."""
     if not text:
         return "N/A"
-    escaped = _MD_SPECIAL.sub(r"\\\1", text[:limit])
+    parts = _URL.split(text[:limit])
+    # split com grupo: posições ímpares são as URLs, que viram código (o GitHub transforma
+    # URL solta em link clicável, inclusive "www.").
+    escaped = "".join(
+        md_code(part) if index % 2 else _MD_SPECIAL.sub(r"\\\1", part)
+        for index, part in enumerate(parts)
+    )
     escaped = _MD_LINE_START.sub(r"\1\\\2", escaped)
     # Espaço de largura zero depois do @: o GitHub não notifica ninguém.
     return escaped.replace("@", "@​")

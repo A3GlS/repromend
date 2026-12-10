@@ -1,9 +1,11 @@
 # SPDX-License-Identifier: MIT
 # Copyright (c) 2026 Vitor Alberto Boarreto
 
+import hashlib
 import logging
 import os
 import threading
+import time
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from pathlib import Path
@@ -41,10 +43,19 @@ PROTECTED = [Depends(require_access)]
 
 # Retomar no início os incidentes que um reinício deixou pela metade (a fila é em memória).
 RESUME_ON_START = os.getenv("REPROMEND_RESUME_ON_START", "true").lower() != "false"
+# Incidente mais velho que isso não é retomado (o código e o banco já mudaram; e um
+# incidente preso de uma versão antiga não deve disparar um ciclo com o modelo).
+RESUME_MAX_AGE_HOURS = float(os.getenv("REPROMEND_RESUME_MAX_AGE_HOURS", "24"))
+# Retomadas por incidente: se o daemon cai sempre no mesmo ciclo, para de tentar.
+MAX_RESUMES = 2
+# Dona dos containers da sandbox deste daemon (uma por pasta de estado).
+SANDBOX_INSTANCE = "daemon-" + hashlib.sha256(str(STATE_DIR.resolve()).encode()).hexdigest()[:12]
 
 
 @asynccontextmanager
 async def lifespan(_: FastAPI) -> AsyncIterator[None]:
+    # Antes de aceitar eventos: depois, a limpeza poderia derrubar a sandbox de um ciclo novo.
+    _remove_sandbox_leftovers()
     if RESUME_ON_START:
         threading.Thread(target=resume_pending_jobs, name="repromend-resume", daemon=True).start()
     yield
@@ -111,27 +122,47 @@ def _run_external_job(event: ErrorEvent, diagnosis: ExternalDiagnosis, agent: st
     notify(build_alert(event, "external", agent_name=agent, diagnosis=diagnosis), progress)
 
 
-def resume_pending_jobs() -> list[str]:
-    """Reprocessa, em ordem de chegada, os incidentes sem desfecho de antes do reinício."""
-    pending = event_store.pending_event_ids()
-    if not pending:
-        return []
+def _remove_sandbox_leftovers() -> None:
     try:
-        removed = remove_orphans()
-        if removed:
-            logger.info("Removidos %s containers/redes da sandbox de antes do reinício", removed)
+        removed = remove_orphans(SANDBOX_INSTANCE)
     except Exception:
         logger.warning("Não deu para limpar a sandbox de antes do reinício", exc_info=True)
-    logger.info("Retomando %s incidente(s) de antes do reinício", len(pending))
-    for event_id in pending:
+        return
+    if removed:
+        logger.info("Removidos %s containers/redes da sandbox de antes do reinício", removed)
+
+
+def resume_pending_jobs() -> list[str]:
+    """Reprocessa, em ordem de chegada, os incidentes sem desfecho de antes do reinício.
+
+    Fica de fora (com um erro na linha do tempo) o incidente velho demais ou que já foi
+    retomado MAX_RESUMES vezes sem terminar.
+    """
+    resumed: list[str] = []
+    cutoff = time.time() - RESUME_MAX_AGE_HOURS * 3600
+    for event_id in event_store.pending_event_ids():
+        progress = event_store.read_progress(event_id)
+        attempts = sum(1 for entry in progress if entry.get("step") == "resumed")
+        if attempts >= MAX_RESUMES:
+            reason = f"não retomado: o ciclo já foi interrompido {attempts + 1} vezes"
+        elif event_store.event_mtime(event_id) < cutoff:
+            reason = f"não retomado: incidente com mais de {RESUME_MAX_AGE_HOURS:g} h"
+        else:
+            reason = None
+        if reason is not None:
+            event_store.append_progress(event_id, "error", {"message": reason})
+            continue
         event_store.append_progress(event_id, "resumed", {"reason": "daemon reiniciado"})
         try:
             event = event_store.load_event(event_id)
         except Exception as exc:
             event_store.append_progress(event_id, "error", {"message": f"evento ilegível: {exc}"})
             continue
+        resumed.append(event_id)
         _dispatch(event)
-    return pending
+    if resumed:
+        logger.info("Retomados %s incidente(s) de antes do reinício", len(resumed))
+    return resumed
 
 
 def _dispatch(event: ErrorEvent) -> None:
@@ -166,7 +197,7 @@ def _heal(event: ErrorEvent, progress: Any) -> None:
             "model": LLM_MODEL,
         },
     )
-    runner = SandboxRunner(REPO_PATH)
+    runner = SandboxRunner(REPO_PATH, instance=SANDBOX_INSTANCE)
     orchestrator = HealingOrchestrator(
         model=LLM_MODEL,
         runner=runner,

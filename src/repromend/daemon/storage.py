@@ -103,6 +103,9 @@ class EventStore:
                 continue
         return entries
 
+    def event_mtime(self, event_id: str) -> float:
+        return (self.events_dir / f"{event_id}.json").stat().st_mtime
+
     def pending_event_ids(self) -> list[str]:
         """Incidentes aceitos que não terminaram (sem desfecho nem erro), por ordem de chegada.
 

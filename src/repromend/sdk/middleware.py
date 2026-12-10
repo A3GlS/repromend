@@ -3,6 +3,7 @@
 
 import asyncio
 import json
+import logging
 import os
 import traceback
 import uuid
@@ -22,6 +23,8 @@ from repromend.sdk.sanitizer import (
     redact_value,
     strip_url_secrets,
 )
+
+logger = logging.getLogger("repromend.sdk")
 
 ASGIApp = Callable[
     [dict[str, Any], Callable[..., Awaitable[Any]], Callable[..., Awaitable[Any]]],
@@ -126,8 +129,12 @@ class ReproMendMiddleware:
         try:
             await self.app(scope, receive_with_capture, send)
         except Exception as exc:
-            event = self._build_event(exc, scope, bytes(cached_body))
-            self._dispatch_async(event)
+            try:
+                event = self._build_event(exc, scope, bytes(cached_body))
+                self._dispatch_async(event)
+            except Exception:
+                # Defeito no SDK nunca troca a exceção da aplicação nem quebra a resposta.
+                logger.warning("ReproMend: não deu para capturar o erro", exc_info=True)
             raise
 
     def _build_event(self, exc: Exception, scope: dict[str, Any], raw_body: bytes) -> ErrorEvent:

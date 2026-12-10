@@ -126,9 +126,14 @@ class HealingOrchestrator:
 
         # --- FASE RED: gerar e provar o teste de reprodução ---
         repro = self._generate_repro_test(event, context)
-        repro_rel_path = (
-            Path(agent.test_commands.repro_dir) / safe_test_filename(repro.test_filename)
-        ).as_posix()
+        repro_name = safe_test_filename(repro.test_filename)
+        repro_rel_path = (Path(agent.test_commands.repro_dir) / repro_name).as_posix()
+        repo_path = getattr(self.runner, "repo_path", None)
+        if repo_path is not None and (Path(repo_path) / repro_rel_path).exists():
+            # Nome de um teste que já existe no repositório (de outro incidente, por
+            # exemplo): o PR o substituiria. O teste novo ganha o id do incidente no nome.
+            repro_name = f"{repro_name.removesuffix('.py')}_{event.event_id[:8]}.py"
+            repro_rel_path = (Path(agent.test_commands.repro_dir) / repro_name).as_posix()
         # O nome vem do modelo e o comando roda em `sh -lc`: com "x.py || true" o teste
         # passaria sempre e o GREEN seria falso. Nome saneado e caminho entre aspas.
         repro_cmd = f"pytest {shlex.quote(repro_rel_path)} -x -q"
@@ -376,11 +381,34 @@ def raised_in_pytest_output(output: str, exception_type: str) -> bool:
     Procura a linha de erro do pytest ("E   ZeroDivisionError: ...", com ou sem módulo
     na frente) ou o resumo ("FAILED ... - ZeroDivisionError"). Um teste que falha com
     `assert False, "ZeroDivisionError"` não conta como reprodução.
+
+    O que o teste imprime (seções "Captured stdout/stderr/log") fica de fora: senão um
+    `print("E   ZeroDivisionError: ...")` seguido de `assert False` passava. Limite: o
+    código do teste roda na sandbox e, de propósito, ainda consegue forjar a saída do
+    pytest; quem fecha essa porta é a revisão humana do PR.
     """
     name = re.escape(exception_type.rsplit(".", 1)[-1])
     qualified = rf"(?:[A-Za-z_][\w]*\.)*{name}"
-    pattern = rf"^E\s+{qualified}(?::|$)|\s-\s{qualified}(?::|$)"
-    return re.search(pattern, output, re.MULTILINE) is not None
+    pattern = rf"^E\s+{qualified}(?::|$)|^(?:FAILED|ERROR)\s+\S+\s-\s{qualified}(?::|$)"
+    return re.search(pattern, _without_captured_output(output), re.MULTILINE) is not None
+
+
+_CAPTURED_HEADER = re.compile(r"^-{3,} Captured (?:stdout|stderr|log) \w+ -{3,}$")
+_SECTION_HEADER = re.compile(r"^(?:_{3,}|={3,}|-{3,} )")
+
+
+def _without_captured_output(output: str) -> str:
+    kept: list[str] = []
+    captured = False
+    for line in output.splitlines():
+        if _CAPTURED_HEADER.match(line):
+            captured = True
+            continue
+        if captured and _SECTION_HEADER.match(line):
+            captured = False
+        if not captured:
+            kept.append(line)
+    return "\n".join(kept)
 
 
 def _output_of(stdout: str, stderr: str) -> str:
