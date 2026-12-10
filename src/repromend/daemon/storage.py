@@ -41,7 +41,12 @@ class EventStore:
         if not is_safe_event_id(event.event_id):
             raise ValueError(f"event_id inválido: {event.event_id!r}")
         target = self.events_dir / f"{event.event_id}.json"
-        target.write_text(event.model_dump_json(indent=2), encoding="utf-8")
+        # Criação exclusiva ("x"): o `has_event` da rota é só um atalho; dois POSTs com o
+        # mesmo event_id ao mesmo tempo passavam os dois por ele e o segundo sobrescrevia
+        # o primeiro (ler antes de travar). Aqui só um consegue; o outro recebe
+        # FileExistsError.
+        with target.open("x", encoding="utf-8") as fh:
+            fh.write(event.model_dump_json(indent=2))
         return target
 
     def load_event(self, path_or_id: str | Path) -> ErrorEvent:

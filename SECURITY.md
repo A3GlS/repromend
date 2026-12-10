@@ -15,6 +15,7 @@ O **ReproMend** interage com stack traces de runtime, código-fonte e automaçã
 - **Dados de fora no prompt:** o evento e a saída da sandbox vão ao modelo marcados como dado externo, com um nonce por ciclo. Cabeçalhos ficam de fora, e o corpo vai cortado. Texto com cara de instrução gera aviso no PR. Título e corpo do PR não renderizam link, imagem, HTML nem menção vindos do erro ou do modelo.
 - **Alertas:** e-mail, CPF, CNPJ, cartão, telefone e IP são mascarados antes do webhook (`REPROMEND_ALERT_DETAIL`: `masked`, `minimal` ou `full`).
 - **Guardrails de escrita:** O orquestrador rejeita modificações fora de `owner_paths`, caminhos com *path traversal* (`..`) ou acima de `max_files_modified`.
+- **Leitura restrita ao repositório:** o `culprit_file` do evento só escolhe agente e só é lido se for um caminho relativo sem `..` que, resolvido, fica dentro do repositório. Antes, `app/x/../../../segredo` casava com `app/x/**` e o arquivo do host ia ao prompt.
 - **Human-in-the-Loop:** `auto_merge` é `false` por padrão; toda correção passa por revisão humana em Pull Request.
 
 ## Reportando vulnerabilidades

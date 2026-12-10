@@ -36,6 +36,11 @@ agents:
       cooldown_minutes: 20
       require_repro_test: true
       auto_merge: false
+    # Regras do projeto que o agente precisa seguir (vão para o prompt). Boas candidatas:
+    # as que já foram quebradas uma vez. Ver docs/LICOES.md.
+    guidance:
+      - "Quem lê o saldo e depois grava o movimento trava o produto (SELECT ... FOR UPDATE) antes de ler."
+      - "Cálculo de regra de negócio fica no serviço, nunca na rota."
 
 # Serviços de terceiros: falha neles vira alerta com a ação a tomar, sem LLM nem PR.
 # Banco inacessível já é reconhecido pelas regras prontas (com orientação para o Supabase

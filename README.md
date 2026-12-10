@@ -73,11 +73,13 @@ pytest -q
 
 ```powershell
 repromend init                                # gera um agent-scope.yaml inicial
-repromend validate-config agent-scope.yaml    # valida o arquivo
+repromend validate-config --path agent-scope.yaml  # valida o arquivo
 repromend smoke C:\caminho\do\seu-app        # testa sandbox + Postgres sem chamar o modelo
 ```
 
 Veja um exemplo completo em [`examples/erp/agent-scope.yaml`](examples/erp/agent-scope.yaml).
+
+Cada agente aceita `guidance`: regras do projeto que vão para o prompt do teste e do patch (até 30, de até 400 caracteres). Vale pôr ali as regras que já foram quebradas uma vez; [`docs/LICOES.md`](docs/LICOES.md) explica de onde vem o checklist que todo agente já recebe.
 
 ### 2. Escolha o modelo
 
@@ -190,6 +192,7 @@ Mais detalhes e como reportar falhas em [SECURITY.md](SECURITY.md).
 - [Visão do Produto e Comparativo de Mercado](docs/VISION_AND_MARKET.md)
 - [Arquitetura Técnica (v0.2)](docs/ARCHITECTURE.md)
 - [Benchmark no ERP Piloto (5 Cases)](docs/ERP_BENCHMARK_CASES.md)
+- [Padrões de bug que o agente confere: checklist e regras por projeto](docs/LICOES.md)
 - [Roadmap Master e Índice de Etapas Posteriores](docs/ROADMAP.md)
 
 ---

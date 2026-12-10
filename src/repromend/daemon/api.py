@@ -22,8 +22,13 @@ from repromend.daemon.sandbox.runner import SandboxRunner, remove_orphans
 from repromend.daemon.scope.ast_mapper import build_scope_context, match_agent_for_file
 from repromend.daemon.storage import EventStore, is_safe_event_id
 from repromend.daemon.triage import external_fingerprint, triage_event
-from repromend.daemon.vcs.github_pr import GitHubPRCreator
-from repromend.schemas.config import DEFAULT_LLM_MODEL, load_scope_config
+from repromend.daemon.vcs.github_pr import GitHubPRCreator, PRResult
+from repromend.schemas.config import (
+    DEFAULT_LLM_MODEL,
+    AgentScopeConfig,
+    SandboxConfig,
+    load_scope_config,
+)
 from repromend.schemas.events import ErrorEvent, ExternalDiagnosis
 
 logger = logging.getLogger("repromend.daemon")
@@ -33,6 +38,7 @@ SCOPE_FILE = Path(os.getenv("REPROMEND_SCOPE_FILE", str(REPO_PATH / "agent-scope
 STATE_DIR = Path(os.getenv("REPROMEND_STATE_DIR", ".repromend"))
 LLM_MODEL = os.getenv("LLM_MODEL", DEFAULT_LLM_MODEL)
 LLM_API_BASE = os.getenv("LLM_API_BASE") or None
+LLM_TIMEOUT_SECONDS = float(os.getenv("REPROMEND_LLM_TIMEOUT_SECONDS", "300"))
 
 _TOKEN_PROBLEM = token_problem(configured_token())
 if _TOKEN_PROBLEM:
@@ -180,6 +186,31 @@ def _dispatch(event: ErrorEvent) -> None:
         _run_healing_job(event)
 
 
+def _open_pr(
+    agent: AgentScopeConfig, event: ErrorEvent, outcome: HealingOutcome, sandbox: SandboxConfig
+) -> PRResult:
+    """Abre o PR; se o GitHub falhar, guarda o rascunho em vez de perder a correção.
+
+    Antes, uma falha aqui (GitHub fora do ar, token sem permissão) virava erro no ciclo
+    inteiro: a correção já validada na sandbox não era salva em lugar nenhum.
+    """
+    drafts_dir = STATE_DIR / "pr_drafts"
+    try:
+        return GitHubPRCreator(drafts_dir=drafts_dir).create_fix_pr(
+            agent.name, event, outcome, agent=agent, sandbox=sandbox
+        )
+    except Exception as exc:
+        logger.exception("PR do incidente %s não foi aberto", event.event_id)
+        draft = GitHubPRCreator(dry_run=True, drafts_dir=drafts_dir).create_fix_pr(
+            agent.name, event, outcome, agent=agent, sandbox=sandbox
+        )
+        draft.message = (
+            f"O PR não foi aberto ({type(exc).__name__}). Rascunho salvo em "
+            f"{draft.draft_path}; abra o PR à mão ou rode o replay depois."
+        )
+        return draft
+
+
 def _heal(event: ErrorEvent, progress: Any) -> None:
     config = load_scope_config(SCOPE_FILE)
     agent = match_agent_for_file(event.culprit_file, config)
@@ -204,16 +235,14 @@ def _heal(event: ErrorEvent, progress: Any) -> None:
         state_dir=STATE_DIR,
         api_base=LLM_API_BASE,
         progress=progress,
+        llm_timeout_seconds=LLM_TIMEOUT_SECONDS,
     )
 
     outcome = orchestrator.heal(event=event, sandbox_cfg=config.sandbox, context=context)
 
     pr_result = None
     if outcome.status == "fixed":
-        pr_creator = GitHubPRCreator(drafts_dir=STATE_DIR / "pr_drafts")
-        pr_result = pr_creator.create_fix_pr(
-            agent.name, event, outcome, agent=agent, sandbox=config.sandbox
-        )
+        pr_result = _open_pr(agent, event, outcome, config.sandbox)
         progress("pr", {"message": pr_result.message, "url": pr_result.pr_url})
 
     event_store.save_outcome(
@@ -240,6 +269,13 @@ def _heal(event: ErrorEvent, progress: Any) -> None:
         ),
         progress,
     )
+
+
+def _save_new_event(event: ErrorEvent) -> None:
+    try:
+        event_store.save_event(event)
+    except FileExistsError:
+        raise HTTPException(status_code=409, detail="event_id já recebido") from None
 
 
 @app.get("/health")
@@ -277,7 +313,7 @@ def ingest_event(event: ErrorEvent, background_tasks: BackgroundTasks) -> dict[s
         if not allowed:
             return {"status": "deduplicated", "external": diagnosis.service}
         agent_name = agent.name if agent else None
-        event_store.save_event(event)
+        _save_new_event(event)
         event_store.append_progress(event.event_id, "received", {"agent": agent_name})
         background_tasks.add_task(_run_external_job, event, diagnosis, agent_name)
         return {"status": "external", "service": diagnosis.service, "event_id": event.event_id}
@@ -293,7 +329,7 @@ def ingest_event(event: ErrorEvent, background_tasks: BackgroundTasks) -> dict[s
     if not allowed:
         return {"status": "deduplicated", "agent": agent.name}
 
-    event_store.save_event(event)
+    _save_new_event(event)
     event_store.append_progress(event.event_id, "received", {"agent": agent.name})
     background_tasks.add_task(_run_healing_job, event)
     return {"status": "queued", "agent": agent.name, "event_id": event.event_id}

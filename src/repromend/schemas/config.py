@@ -2,12 +2,15 @@
 # Copyright (c) 2026 Vitor Alberto Boarreto
 
 from pathlib import Path
-from typing import Literal
+from typing import Annotated, Literal
 
 import yaml
-from pydantic import BaseModel, Field, model_validator
+from pydantic import BaseModel, Field, StringConstraints, model_validator
 
 DEFAULT_LLM_MODEL = "anthropic/claude-sonnet-5-5"
+# Limites de `guidance`: as regras voltam ao prompt em todo ciclo.
+MAX_GUIDANCE_RULES = 30
+MAX_GUIDANCE_CHARS = 400
 
 
 class PostgresServiceConfig(BaseModel):
@@ -61,6 +64,15 @@ class AgentScopeConfig(BaseModel):
     test_commands: TestCommandsConfig
     lint_command: str | None = None
     guardrails: GuardrailsConfig = Field(default_factory=GuardrailsConfig)
+    guidance: list[Annotated[str, StringConstraints(max_length=MAX_GUIDANCE_CHARS)]] = Field(
+        default_factory=list,
+        max_length=MAX_GUIDANCE_RULES,
+        description=(
+            "Regras do projeto para o agente (ex.: 'trave antes de ler', 'cálculo só na "
+            "API'). Vão para o prompt do teste e do patch como regras de quem mantém o "
+            "repositório, não como dado externo."
+        ),
+    )
 
 
 class ExternalServiceConfig(BaseModel):

@@ -30,10 +30,24 @@ def normalize_repo_path(raw_path: str) -> str:
     return normalized
 
 
+def is_safe_repo_path(raw_path: str) -> bool:
+    """Caminho relativo que fica dentro do repositório: sem "..", raiz nem unidade.
+
+    O `fnmatch` aceita ".." dentro de "**": "app/estoque/../../../../etc/x" casava com
+    "app/estoque/**", e o arquivo do host ia para o prompt e para o painel.
+    """
+    normalized = normalize_repo_path(raw_path)
+    if not normalized or normalized.startswith("/") or ":" in normalized.split("/", 1)[0]:
+        return False
+    return ".." not in normalized.split("/")
+
+
 def match_agent_for_file(
     culprit_file: str,
     config: ScopeFileConfig,
 ) -> AgentScopeConfig | None:
+    if not is_safe_repo_path(culprit_file):
+        return None
     normalized = normalize_repo_path(culprit_file)
     for agent in config.agents:
         if any(fnmatch(normalized, pattern) for pattern in agent.owner_paths):
@@ -110,10 +124,13 @@ def build_scope_context(
 ) -> ScopeContextBundle:
     """Monta o contexto do agente. A memória vem de `state_dir/memory/<agente>.md`, fora do
     repositório alvo (que pode estar montado somente leitura)."""
+    # O caminho vem do evento: só se lê o que fica dentro do repositório (inclusive depois
+    # de seguir links simbólicos).
     culprit_path = (repo_root / culprit_file).resolve()
+    inside = is_safe_repo_path(culprit_file) and culprit_path.is_relative_to(repo_root.resolve())
     culprit_code = (
         culprit_path.read_text(encoding="utf-8", errors="replace")
-        if culprit_path.is_file()
+        if inside and culprit_path.is_file()
         else ""
     )
 
