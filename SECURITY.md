@@ -16,6 +16,7 @@ O **ReproMend** interage com stack traces de runtime, código-fonte e automaçã
 - **Alertas:** e-mail, CPF, CNPJ, cartão, telefone e IP são mascarados antes do webhook (`REPROMEND_ALERT_DETAIL`: `masked`, `minimal` ou `full`).
 - **Guardrails de escrita:** O orquestrador rejeita modificações fora de `owner_paths`, caminhos com *path traversal* (`..`) ou acima de `max_files_modified`.
 - **Leitura restrita ao repositório:** o `culprit_file` do evento só escolhe agente e só é lido se for um caminho relativo sem `..` que, resolvido, fica dentro do repositório. Antes, `app/x/../../../segredo` casava com `app/x/**` e o arquivo do host ia ao prompt.
+- **Configurações do painel:** chaves salvas em Conexões ficam em `settings.json`, na pasta de estado do daemon (permissão 0600 no Linux/macOS), e a API devolve só os 4 últimos caracteres. Salvar e testar conexões exige, além do acesso normal, o cabeçalho `X-ReproMend-Panel`: sem token, o daemon confia na própria máquina, e um site aberto no navegador poderia mandar um POST simples para 127.0.0.1. O cabeçalho próprio obriga o navegador a pedir permissão (CORS), que o daemon não concede. Mensagens de erro dos testes de conexão saem sem as chaves configuradas.
 - **Human-in-the-Loop:** `auto_merge` é `false` por padrão; toda correção passa por revisão humana em Pull Request.
 
 ## Reportando vulnerabilidades

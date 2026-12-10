@@ -11,20 +11,28 @@ from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Any
 
+import litellm
 from fastapi import BackgroundTasks, Depends, FastAPI, HTTPException, Request, Response
 from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
 
+from repromend.daemon import alerts
 from repromend.daemon.alerts import build_alert, notify
-from repromend.daemon.auth import configured_token, require_access, token_problem
+from repromend.daemon.auth import (
+    configured_token,
+    require_access,
+    require_panel_request,
+    token_problem,
+)
 from repromend.daemon.cooldown import CooldownStore
 from repromend.daemon.orchestrator.loop import HealingOrchestrator, HealingOutcome
-from repromend.daemon.sandbox.runner import SandboxRunner, remove_orphans
+from repromend.daemon.orchestrator.manual_llm import is_manual_model
+from repromend.daemon.sandbox.runner import SANDBOX_LABEL, SandboxRunner, remove_orphans
 from repromend.daemon.scope.ast_mapper import build_scope_context, match_agent_for_file
+from repromend.daemon.settings import SettingsStore
 from repromend.daemon.storage import EventStore, is_safe_event_id
 from repromend.daemon.triage import external_fingerprint, triage_event
 from repromend.daemon.vcs.github_pr import GitHubPRCreator, PRResult
 from repromend.schemas.config import (
-    DEFAULT_LLM_MODEL,
     AgentScopeConfig,
     SandboxConfig,
     load_scope_config,
@@ -36,8 +44,6 @@ logger = logging.getLogger("repromend.daemon")
 REPO_PATH = Path(os.getenv("REPROMEND_REPO_PATH", "/workspace/repo")).resolve()
 SCOPE_FILE = Path(os.getenv("REPROMEND_SCOPE_FILE", str(REPO_PATH / "agent-scope.yaml")))
 STATE_DIR = Path(os.getenv("REPROMEND_STATE_DIR", ".repromend"))
-LLM_MODEL = os.getenv("LLM_MODEL", DEFAULT_LLM_MODEL)
-LLM_API_BASE = os.getenv("LLM_API_BASE") or None
 LLM_TIMEOUT_SECONDS = float(os.getenv("REPROMEND_LLM_TIMEOUT_SECONDS", "300"))
 
 _TOKEN_PROBLEM = token_problem(configured_token())
@@ -70,6 +76,10 @@ async def lifespan(_: FastAPI) -> AsyncIterator[None]:
 app = FastAPI(title="ReproMend Daemon", version="0.2.0", lifespan=lifespan)
 cooldown_store = CooldownStore(STATE_DIR / "state.db")
 event_store = EventStore(STATE_DIR)
+# Modelo, GitHub e alertas: o que o painel salvou vence o ambiente (ver settings.py).
+settings = SettingsStore(STATE_DIR / "settings.json")
+alerts.use_lookup(settings.lookup_env)
+STARTED_AT = time.time()
 
 UI_PAGE = Path(__file__).parent / "ui" / "index.html"
 # Um alerta por serviço externo a cada N minutos (quando o erro não cai em nenhum agente).
@@ -80,6 +90,13 @@ MAX_EVENT_BYTES = 1_000_000
 # esperam na fila. Falhas externas não entram aqui: não usam sandbox nem modelo.
 MAX_CONCURRENT_JOBS = max(1, int(os.getenv("REPROMEND_MAX_CONCURRENT_JOBS", "1")))
 _job_slots = threading.BoundedSemaphore(MAX_CONCURRENT_JOBS)
+_jobs_lock = threading.Lock()
+_jobs = {"running": 0, "waiting": 0}
+
+
+def _count_job(state: str, delta: int) -> None:
+    with _jobs_lock:
+        _jobs[state] += delta
 
 
 @app.middleware("http")
@@ -100,10 +117,16 @@ def _run_healing_job(event: ErrorEvent) -> None:
     try:
         if not _job_slots.acquire(blocking=False):
             progress("queued", {"running": MAX_CONCURRENT_JOBS})
-            _job_slots.acquire()
+            _count_job("waiting", 1)
+            try:
+                _job_slots.acquire()
+            finally:
+                _count_job("waiting", -1)
+        _count_job("running", 1)
         try:
             _heal(event, progress)
         finally:
+            _count_job("running", -1)
             _job_slots.release()
     except Exception as exc:
         # Sem isso a falha some no log do BackgroundTasks e o painel fica "em andamento".
@@ -195,10 +218,15 @@ def _open_pr(
     inteiro: a correção já validada na sandbox não era salva em lugar nenhum.
     """
     drafts_dir = STATE_DIR / "pr_drafts"
+    creator = GitHubPRCreator(
+        token=settings.get("github_token") or "",
+        repo_full_name=settings.get("github_repo") or "",
+        base_branch=settings.get("github_base_branch"),
+        dry_run=settings.get_bool("pr_dry_run"),
+        drafts_dir=drafts_dir,
+    )
     try:
-        return GitHubPRCreator(drafts_dir=drafts_dir).create_fix_pr(
-            agent.name, event, outcome, agent=agent, sandbox=sandbox
-        )
+        return creator.create_fix_pr(agent.name, event, outcome, agent=agent, sandbox=sandbox)
     except Exception as exc:
         logger.exception("PR do incidente %s não foi aberto", event.event_id)
         draft = GitHubPRCreator(dry_run=True, drafts_dir=drafts_dir).create_fix_pr(
@@ -225,17 +253,18 @@ def _heal(event: ErrorEvent, progress: Any) -> None:
             "scope_files": sorted(context.scope_files),
             "read_only": sorted(context.read_only_signatures),
             "has_memory": bool(context.module_memory),
-            "model": LLM_MODEL,
+            "model": settings.get("llm_model"),
         },
     )
     runner = SandboxRunner(REPO_PATH, instance=SANDBOX_INSTANCE)
     orchestrator = HealingOrchestrator(
-        model=LLM_MODEL,
+        model=settings.get("llm_model") or "",
         runner=runner,
         state_dir=STATE_DIR,
-        api_base=LLM_API_BASE,
+        api_base=settings.get("llm_api_base"),
         progress=progress,
         llm_timeout_seconds=LLM_TIMEOUT_SECONDS,
+        api_key=settings.get("llm_api_key"),
     )
 
     outcome = orchestrator.heal(event=event, sandbox_cfg=config.sandbox, context=context)
@@ -358,7 +387,7 @@ def info() -> dict[str, Any]:
         "version": "0.2.0",
         "repo_path": str(REPO_PATH),
         "state_dir": str(STATE_DIR.resolve()),
-        "model": LLM_MODEL,
+        "model": settings.get("llm_model"),
         "agents": agents,
     }
 
@@ -374,3 +403,204 @@ def api_incident(event_id: str) -> dict[str, Any]:
     if detail is None:
         raise HTTPException(status_code=404, detail="Incidente não encontrado")
     return detail
+
+
+# --- Painel: status ao vivo e conexões ---
+
+PANEL_ACTION = [Depends(require_access), Depends(require_panel_request)]
+_docker_cache: dict[str, Any] = {"at": 0.0, "value": None}
+DOCKER_CACHE_SECONDS = 10
+
+
+def _docker_status() -> dict[str, Any]:
+    """Docker no ar e quantos containers da sandbox deste daemon estão rodando."""
+    now = time.monotonic()
+    if _docker_cache["value"] is not None and now - _docker_cache["at"] < DOCKER_CACHE_SECONDS:
+        return _docker_cache["value"]
+    try:
+        import docker
+
+        client = docker.from_env(timeout=3)
+        version = client.version().get("Version")
+        running = client.containers.list(filters={"label": f"{SANDBOX_LABEL}={SANDBOX_INSTANCE}"})
+        value = {"ok": True, "version": version, "sandbox_containers": len(running)}
+    except Exception as exc:
+        value = {"ok": False, "message": f"Docker fora do ar ({type(exc).__name__})"}
+    _docker_cache.update(at=now, value=value)
+    return value
+
+
+def _recent_activity(limit: int = 25) -> list[dict[str, Any]]:
+    entries: list[dict[str, Any]] = []
+    for incident in event_store.list_incidents(limit=15):
+        for entry in event_store.read_progress(incident["event_id"])[-limit:]:
+            entries.append(
+                {
+                    "at": entry.get("at"),
+                    "step": entry.get("step"),
+                    "event_id": incident["event_id"],
+                    "exception_type": incident.get("exception_type"),
+                }
+            )
+    entries.sort(key=lambda e: e.get("at") or "", reverse=True)
+    return entries[:limit]
+
+
+def _last_event() -> tuple[float | None, int]:
+    """Momento do último evento recebido e quantos chegaram nas últimas 24 h."""
+    cutoff = time.time() - 86400
+    last, recent = None, 0
+    for path in event_store.events_dir.glob("*.json"):
+        mtime = path.stat().st_mtime
+        last = mtime if last is None else max(last, mtime)
+        recent += mtime >= cutoff
+    return last, recent
+
+
+def _connections_summary() -> dict[str, Any]:
+    model = settings.get("llm_model") or ""
+    manual = is_manual_model(model)
+    return {
+        "llm": {
+            "model": model,
+            "manual": manual,
+            "ready": manual or bool(settings.get("llm_api_key") or settings.get("llm_api_base")),
+        },
+        "github": {
+            "repo": settings.get("github_repo"),
+            "mode": "rascunho"
+            if settings.get_bool("pr_dry_run")
+            or not (settings.get("github_token") and settings.get("github_repo"))
+            else "pr",
+        },
+        "alerts": {"ready": alerts.webhook_url() is not None},
+    }
+
+
+@app.get("/api/status", dependencies=PROTECTED)
+def api_status() -> dict[str, Any]:
+    incidents = event_store.list_incidents(limit=500)
+    by_status: dict[str, int] = {}
+    for incident in incidents:
+        by_status[incident["status"]] = by_status.get(incident["status"], 0) + 1
+    last_event, events_24h = _last_event()
+    with _jobs_lock:
+        jobs = dict(_jobs)
+    return {
+        "started_at": STARTED_AT,
+        "now": time.time(),
+        "jobs": {**jobs, "max": MAX_CONCURRENT_JOBS},
+        "docker": _docker_status(),
+        "incidents": {"total": len(incidents), "by_status": by_status},
+        "last_event_at": last_event,
+        "events_24h": events_24h,
+        "connections": _connections_summary(),
+        "activity": _recent_activity(),
+    }
+
+
+@app.get("/api/settings", dependencies=PROTECTED)
+def api_settings() -> dict[str, Any]:
+    return {"fields": settings.public_view(), "file": str(settings.path.resolve())}
+
+
+@app.put("/api/settings", dependencies=PANEL_ACTION)
+def api_update_settings(changes: dict[str, Any]) -> dict[str, Any]:
+    try:
+        settings.update(changes)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from None
+    logger.info("Configurações alteradas pelo painel: %s", ", ".join(sorted(changes)))
+    return api_settings()
+
+
+def _scrub(text: str) -> str:
+    """Tira das mensagens de erro qualquer chave configurada (alguns provedores a repetem)."""
+    for name in ("llm_api_key", "github_token", "alert_token", "alert_webhook_url"):
+        secret = settings.get(name)
+        if secret and len(secret) >= 6:
+            text = text.replace(secret, "…")
+    return text[:400]
+
+
+@app.post("/api/connections/llm/test", dependencies=PANEL_ACTION)
+def api_test_llm() -> dict[str, Any]:
+    model = settings.get("llm_model") or ""
+    if is_manual_model(model):
+        return {
+            "ok": True,
+            "message": "Modo manual: os pedidos viram arquivos na pasta de estado, sem chamar API.",
+        }
+    extra: dict[str, Any] = {}
+    if settings.get("llm_api_base"):
+        extra["api_base"] = settings.get("llm_api_base")
+    if settings.get("llm_api_key"):
+        extra["api_key"] = settings.get("llm_api_key")
+    started = time.monotonic()
+    try:
+        litellm.completion(
+            model=model,
+            messages=[{"role": "user", "content": "Responda apenas: ok"}],
+            max_tokens=5,
+            timeout=30,
+            **extra,
+        )
+    except Exception as exc:
+        return {"ok": False, "message": _scrub(f"{type(exc).__name__}: {exc}")}
+    elapsed = int((time.monotonic() - started) * 1000)
+    return {"ok": True, "message": f"{model} respondeu em {elapsed} ms.", "latency_ms": elapsed}
+
+
+@app.post("/api/connections/github/test", dependencies=PANEL_ACTION)
+def api_test_github() -> dict[str, Any]:
+    token, repo_name = settings.get("github_token"), settings.get("github_repo")
+    if not token or not repo_name:
+        return {"ok": False, "message": "Falta o token ou o repositório."}
+    base = settings.get("github_base_branch") or "main"
+    try:
+        from github import Auth, Github, GithubException
+
+        repo = Github(auth=Auth.Token(token), timeout=15).get_repo(repo_name)
+        can_push = bool(repo.permissions and repo.permissions.push)
+        try:
+            repo.get_branch(base)
+            base_ok = True
+        except GithubException:
+            base_ok = False
+    except GithubException as exc:
+        detail = exc.data.get("message", "") if isinstance(exc.data, dict) else ""
+        return {"ok": False, "message": _scrub(f"O GitHub respondeu {exc.status}: {detail}")}
+    except Exception as exc:
+        return {"ok": False, "message": _scrub(f"Sem conexão com o GitHub: {type(exc).__name__}")}
+    problems = []
+    if not can_push:
+        problems.append("o token não tem permissão de escrita (precisa criar branch e PR)")
+    if not base_ok:
+        problems.append(f"a branch base '{base}' não existe")
+    if problems:
+        return {"ok": False, "message": f"{repo.full_name}: " + "; ".join(problems) + "."}
+    mode = " (só rascunho ligado)" if settings.get_bool("pr_dry_run") else ""
+    return {"ok": True, "message": f"{repo.full_name}: acesso de escrita, base '{base}'{mode}."}
+
+
+@app.post("/api/connections/alerts/test", dependencies=PANEL_ACTION)
+def api_test_alerts() -> dict[str, Any]:
+    url = alerts.webhook_url()
+    if url is None:
+        return {"ok": False, "message": "Configure a URL do webhook (http ou https)."}
+    ok, detail = alerts.send_alert(alerts.sample_alert(), url, alerts.alert_token())
+    return {"ok": ok, "message": _scrub(f"Alerta de teste: {detail}")}
+
+
+@app.get("/api/connections/sdk", dependencies=PROTECTED)
+def api_sdk_info(request: Request) -> dict[str, Any]:
+    public = (settings.get("public_url") or "").rstrip("/")
+    base = public or str(request.base_url).rstrip("/")
+    last_event, events_24h = _last_event()
+    return {
+        "events_url": f"{base}/events",
+        "health_url": f"{base}/health",
+        "token_required": configured_token() is not None,
+        "last_event_at": last_event,
+        "events_24h": events_24h,
+    }

@@ -17,6 +17,7 @@ Falha no envio nunca derruba o ciclo: vira um passo "alert" na linha do tempo.
 """
 
 import os
+from collections.abc import Callable
 from typing import Any, Literal
 
 import httpx
@@ -29,6 +30,17 @@ ALERT_URL_ENV = "REPROMEND_ALERT_WEBHOOK_URL"
 ALERT_TOKEN_ENV = "REPROMEND_ALERT_TOKEN"
 PUBLIC_URL_ENV = "REPROMEND_PUBLIC_URL"
 ALERT_DETAIL_ENV = "REPROMEND_ALERT_DETAIL"
+
+# De onde vêm os valores: o ambiente, ou as configurações do painel quando o daemon chama
+# `use_lookup` (ver repromend.daemon.settings).
+_lookup: Callable[[str], str | None] = os.getenv
+
+
+def use_lookup(lookup: Callable[[str], str | None]) -> None:
+    global _lookup
+    _lookup = lookup
+
+
 ALERT_TIMEOUT_SECONDS = 5.0
 MAX_MESSAGE_CHARS = 500
 
@@ -47,12 +59,12 @@ NOT_FIXED_REASONS = {
 
 
 def webhook_url() -> str | None:
-    url = (os.getenv(ALERT_URL_ENV) or "").strip()
+    url = (_lookup(ALERT_URL_ENV) or "").strip()
     return url if url.startswith(("http://", "https://")) else None
 
 
 def alert_detail() -> AlertDetail:
-    value = (os.getenv(ALERT_DETAIL_ENV) or "masked").strip().lower()
+    value = (_lookup(ALERT_DETAIL_ENV) or "masked").strip().lower()
     return value if value in ("minimal", "full") else "masked"  # type: ignore[return-value]
 
 
@@ -65,7 +77,7 @@ def _outgoing(text: str | None, detail: AlertDetail) -> str | None:
 
 
 def panel_link(event_id: str) -> str | None:
-    base = (os.getenv(PUBLIC_URL_ENV) or "").strip().rstrip("/")
+    base = (_lookup(PUBLIC_URL_ENV) or "").strip().rstrip("/")
     return f"{base}/ui?incident={event_id}" if base else None
 
 
@@ -183,5 +195,32 @@ def notify(payload: dict[str, Any], progress: Any) -> None:
     url = webhook_url()
     if url is None:
         return
-    ok, detail = send_alert(payload, url, os.getenv(ALERT_TOKEN_ENV) or None)
+    ok, detail = send_alert(payload, url, _lookup(ALERT_TOKEN_ENV) or None)
     progress("alert", {"sent": ok, "kind": payload["kind"], "message": detail})
+
+
+def sample_alert() -> dict[str, Any]:
+    """Alerta de exemplo (serviço externo fictício), para conferir o receptor."""
+    event = ErrorEvent(
+        event_id="alerttest",
+        fingerprint="alerttest",
+        environment="teste",
+        exception_type="ReadTimeout",
+        exception_message="The read operation timed out",
+        culprit_file="app/clientes/sync.py",
+        culprit_function="sincronizar_clientes",
+        frames=[],
+    )
+    diagnosis = ExternalDiagnosis(
+        service="API de exemplo",
+        category="timeout",
+        diagnosis="A chamada ao serviço api.exemplo.com passou do tempo limite.",
+        action="Este é um alerta de teste do ReproMend: nada a fazer.",
+        host="api.exemplo.com",
+        rule="alert-test",
+    )
+    return build_alert(event, "external", diagnosis=diagnosis)
+
+
+def alert_token() -> str | None:
+    return _lookup(ALERT_TOKEN_ENV) or None

@@ -80,3 +80,17 @@ def require_access(request: Request) -> None:
             detail="Token ausente ou inválido.",
             headers={"WWW-Authenticate": "Bearer"},
         )
+
+
+PANEL_HEADER = "x-repromend-panel"
+
+
+def require_panel_request(request: Request) -> None:
+    """Para as ações do painel que mudam algo (salvar chaves, testar conexões).
+
+    Sem token, o daemon confia em quem vem da própria máquina, e o navegador também vem:
+    uma página de outro site poderia mandar um POST simples para 127.0.0.1. Um cabeçalho
+    próprio obriga o navegador a pedir permissão antes (CORS), e o daemon não concede.
+    """
+    if request.headers.get(PANEL_HEADER) != "1":
+        raise HTTPException(status_code=403, detail="Use o painel do ReproMend para esta ação.")

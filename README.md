@@ -109,6 +109,15 @@ repromend serve --host 0.0.0.0                # recusa subir em 0.0.0.0 sem REPR
 
 Com token, o painel pede o valor uma vez por aba.
 
+O painel tem duas abas:
+
+- **Incidentes:** cada erro com a linha do tempo do ciclo RED/GREEN. O item "Atividade ao vivo" mostra o último passo de cada incidente.
+- **Conexões:** o modelo (LLM), o GitHub e os alertas, cada um com um botão de teste, e o passo a passo para plugar o SDK na sua aplicação, com o aviso de quando o último evento chegou.
+
+No topo fica a faixa de status, sempre visível: daemon no ar, ciclos rodando e na fila, Docker, modelo, PRs, alertas e últimos eventos.
+
+O que você salva em Conexões vale mais que as variáveis de ambiente. Fica em `settings.json`, na pasta de estado (`REPROMEND_STATE_DIR`), fora do repositório e do Git. As chaves nunca voltam para o navegador; o painel mostra só os 4 últimos caracteres.
+
 ### 4. Plugue o SDK na aplicação (FastAPI/ASGI)
 
 ```python

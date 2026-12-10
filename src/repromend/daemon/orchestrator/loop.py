@@ -122,6 +122,7 @@ class HealingOrchestrator:
         manual_timeout_seconds: float = 3600,
         progress: ProgressCallback | None = None,
         llm_timeout_seconds: float = 300,
+        api_key: str | None = None,
     ) -> None:
         """`api_base` aponta o LiteLLM para outro servidor (ex.: Ollama em outra máquina,
         `http://192.168.0.10:11434`). Com `model` em `manual/...`, ninguém é chamado: os
@@ -133,6 +134,8 @@ class HealingOrchestrator:
         self.manual_timeout_seconds = manual_timeout_seconds
         # Sem limite, um provedor travado segurava a vaga da fila de ciclos para sempre.
         self.llm_timeout_seconds = llm_timeout_seconds
+        # Sem chave aqui, o LiteLLM usa a variável do provedor (ANTHROPIC_API_KEY etc.).
+        self.api_key = api_key
         self._manual_exchange: ManualLLMExchange | None = None
         self._progress = progress
         self._nonce = new_nonce()
@@ -328,6 +331,8 @@ class HealingOrchestrator:
             return self._manual_exchange.ask(SYSTEM_PROMPT, prompt, schema)
 
         extra: dict[str, str] = {"api_base": self.api_base} if self.api_base else {}
+        if self.api_key:
+            extra["api_key"] = self.api_key
         response = litellm.completion(
             model=self.model,
             temperature=0.1,

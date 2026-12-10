@@ -19,10 +19,11 @@
   }
   * { box-sizing: border-box; }
   body { margin: 0; font: 14px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif;
-         background: var(--bg); color: var(--ink); }
+         background: var(--bg); color: var(--ink);
+         display: flex; flex-direction: column; height: 100vh; }
   header { display: flex; align-items: center; gap: 16px; padding: 12px 20px;
            border-bottom: 1px solid var(--line); background: var(--panel); }
-  header h1 { font-size: 16px; margin: 0; }
+  header h1 { font-size: 16px; margin: 0; white-space: nowrap; }
   header .meta { color: var(--muted); font-size: 12px; display: flex; gap: 14px; flex-wrap: wrap; }
   .live { width: 8px; height: 8px; border-radius: 50%; background: var(--ok); display: inline-block; }
   .live.off { background: var(--bad); }
@@ -35,11 +36,12 @@
                  background: var(--accent); color: #fff; cursor: pointer; }
   #auth .note { color: var(--muted); }
   main { display: grid; grid-template-columns: minmax(220px, 320px) minmax(0, 1fr);
-         height: calc(100vh - 53px); }
+         flex: 1; min-height: 0; }
   #list { border-right: 1px solid var(--line); overflow-y: auto; background: var(--panel); }
   @media (max-width: 760px) {
+    body { height: auto; }
     main { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr);
-           height: auto; }
+           flex: none; }
     #list { max-height: 30vh; border-right: 0; border-bottom: 1px solid var(--line); }
     #detail { padding: 14px 12px 40px; }
     header { flex-wrap: wrap; }
@@ -91,16 +93,84 @@
         padding: 10px; overflow: auto; max-height: 420px; font: 12px/1.4 ui-monospace,
         Consolas, monospace; white-space: pre-wrap; word-break: break-word; margin: 6px 0 0; }
   button.copy { font-size: 11px; margin-left: 6px; cursor: pointer; }
+
+  /* Abas */
+  .tabs { display: flex; gap: 4px; margin-left: 8px; }
+  .tabs button { font: inherit; font-size: 13px; padding: 5px 12px; border-radius: 6px;
+                 border: 1px solid transparent; background: none; color: var(--muted); cursor: pointer; }
+  .tabs button[aria-selected="true"] { background: var(--sel); color: var(--ink); border-color: var(--line); }
+  .tabs .dot { display: inline-block; width: 7px; height: 7px; border-radius: 50%;
+               background: var(--warn); margin-left: 6px; vertical-align: 1px; }
+
+  /* Faixa de status */
+  header, #auth, #status { flex: none; }
+  #status { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 8px;
+            padding: 10px 20px; border-bottom: 1px solid var(--line); background: var(--bg); }
+  .tile { background: var(--panel); border: 1px solid var(--line); border-left: 4px solid var(--line);
+          border-radius: 8px; padding: 8px 10px; min-width: 0; }
+  .tile.ok { border-left-color: var(--ok); } .tile.warn { border-left-color: var(--warn); }
+  .tile.bad { border-left-color: var(--bad); } .tile.run { border-left-color: var(--run); }
+  .tile .k { font-size: 11px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); }
+  .tile .v { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .tile .h { font-size: 12px; color: var(--muted); overflow: hidden; text-overflow: ellipsis;
+             white-space: nowrap; }
+  .tile.link { cursor: pointer; } .tile.link:hover { background: var(--sel); }
+  .pulse { display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: var(--run);
+           margin-right: 6px; animation: pulse 1.2s ease-in-out infinite; vertical-align: 1px; }
+  @keyframes pulse { 50% { opacity: .25; } }
+  @media (prefers-reduced-motion: reduce) { .pulse { animation: none; } }
+
+  main.hide, #connections.hide { display: none; }
+  .item.pinned .exc { color: var(--accent); }
+  .feed { list-style: none; margin: 0; padding: 0; }
+  .feed li { padding: 7px 0; border-bottom: 1px dashed var(--line); display: flex; gap: 10px;
+             align-items: baseline; flex-wrap: wrap; }
+  .feed .when { color: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums; }
+  .feed a { color: var(--accent); cursor: pointer; }
+
+  /* Conexões */
+  #connections { padding: 20px 24px 60px; overflow-y: auto; flex: 1; min-height: 0; }
+  #connections .intro { color: var(--muted); margin: 0 0 14px; max-width: 900px; }
+  #connections .intro code { overflow-wrap: anywhere; }
+  .conn-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(380px, 1fr)); gap: 14px; }
+  @media (max-width: 760px) { .conn-grid { grid-template-columns: minmax(0, 1fr); }
+                              #connections { padding: 14px 12px 40px; height: auto; } }
+  .conn h3 { margin: 0; font-size: 15px; display: flex; gap: 8px; align-items: center; }
+  .conn .sub { color: var(--muted); margin: 4px 0 12px; font-size: 13px; }
+  .field { margin-bottom: 10px; }
+  .field label { display: flex; justify-content: space-between; gap: 8px; font-size: 12px;
+                 color: var(--muted); margin-bottom: 3px; }
+  .field input[type=text], .field input[type=password], .field select {
+    width: 100%; font: inherit; padding: 6px 8px; border: 1px solid var(--line); border-radius: 6px;
+    background: var(--bg); color: var(--ink); }
+  .field input:focus-visible, .field select:focus-visible, .actions button:focus-visible,
+  .tabs button:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+  .field .check { display: flex; gap: 8px; align-items: center; color: var(--ink); font-size: 13px; }
+  .src { font-size: 11px; } .src.painel { color: var(--accent); }
+  .clear { background: none; border: 0; color: var(--bad); font-size: 11px; cursor: pointer; padding: 0; }
+  .actions { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin-top: 4px; }
+  .actions button { font: inherit; font-size: 13px; padding: 6px 12px; border-radius: 6px; cursor: pointer;
+                    border: 1px solid var(--accent); background: var(--accent); color: #fff; }
+  .actions button.secondary { background: none; color: var(--accent); }
+  .actions button:disabled { opacity: .6; cursor: default; }
+  .result { font-size: 13px; margin-top: 8px; overflow-wrap: anywhere; }
+  .steps-sdk { margin: 0; padding-left: 18px; } .steps-sdk li { margin-bottom: 10px; }
 </style>
 </head>
 <body>
 <header>
   <span class="live" id="live" title="conexão com o daemon"></span>
   <h1>ReproMend · painel</h1>
+  <nav class="tabs" role="tablist" aria-label="Seções do painel">
+    <button type="button" role="tab" id="tab-incidents" aria-selected="true">Incidentes</button>
+    <button type="button" role="tab" id="tab-connections" aria-selected="false">Conexões</button>
+  </nav>
   <div class="meta" id="meta"></div>
 </header>
 <form id="auth" hidden></form>
-<main>
+<section id="status" aria-label="Situação do daemon" aria-live="polite"></section>
+<section id="connections" class="hide" role="tabpanel" aria-labelledby="tab-connections"></section>
+<main id="incidents" role="tabpanel" aria-labelledby="tab-incidents">
   <nav id="list"><div class="empty">Carregando…</div></nav>
   <section id="detail"><div class="placeholder">Escolha um incidente à esquerda.</div></section>
 </main>
@@ -191,17 +261,25 @@ function showAuth(message, askToken) {
   if (askToken) form.elements.token.focus();
 }
 
-async function getJson(url) {
+async function getJson(url, method = "GET", body = undefined) {
   const token = sessionStorage.getItem(TOKEN_KEY);
-  const headers = token ? { Authorization: `Bearer ${token}` } : {};
-  const response = await fetch(url, { cache: "no-store", headers });
+  // X-ReproMend-Panel: o daemon só aceita ações (salvar, testar) vindas do próprio painel.
+  const headers = { "X-ReproMend-Panel": "1" };
+  if (token) headers.Authorization = `Bearer ${token}`;
+  if (body !== undefined) headers["Content-Type"] = "application/json";
+  const response = await fetch(url, { cache: "no-store", method, headers,
+    body: body === undefined ? undefined : JSON.stringify(body) });
   if (response.status === 401) {
     if (token) sessionStorage.removeItem(TOKEN_KEY);
     showAuth(token ? "Token recusado. Tente de novo:" : "Este daemon exige token:", true);
   } else if (response.status === 403) {
     showAuth("O daemon está sem REPROMEND_TOKEN e só atende a própria máquina.", false);
   }
-  if (!response.ok) throw new Error(`${response.status} ${url}`);
+  if (!response.ok) {
+    let detail = `${response.status}`;
+    try { const data = await response.json(); if (data.detail) detail = data.detail; } catch (_) {}
+    throw new Error(detail);
+  }
   return response.json();
 }
 
@@ -223,12 +301,13 @@ async function loadList() {
     live.classList.remove("off");
     const list = document.getElementById("list");
     if (!incidents.length) {
-      list.replaceChildren(el("div", { class: "empty" },
+      selected = ACTIVITY;
+      list.replaceChildren(activityItem(), el("div", { class: "empty" },
         "Nenhum incidente ainda. Assim que a aplicação lançar um erro não tratado, ele aparece aqui."));
       return;
     }
     if (!selected) selected = incidents[0].event_id;
-    list.replaceChildren(...incidents.map((inc) => el("div", {
+    list.replaceChildren(activityItem(), ...incidents.map((inc) => el("div", {
         class: `item${inc.event_id === selected ? " selected" : ""}`,
         onclick: () => { selected = inc.event_id; openKeys.clear(); refresh(); },
       },
@@ -392,14 +471,328 @@ function renderDetail(detail) {
 
 async function loadDetail() {
   if (!selected) return;
+  if (selected === ACTIVITY) { renderActivity(); return; }
   try {
     renderDetail(await getJson(`/api/incidents/${encodeURIComponent(selected)}`));
   } catch (_) { /* tenta de novo no próximo ciclo */ }
 }
 
 async function refresh() {
-  await loadList();
-  await loadDetail();
+  await loadStatus();
+  if (view === "incidents") {
+    await loadList();
+    await loadDetail();
+  } else {
+    refreshSdkLive();
+  }
+}
+
+// ---------- Faixa de status e atividade ----------
+
+const ACTIVITY = "__activity__";
+let lastStatus = null;
+
+function ago(seconds) {
+  if (seconds < 60) return "agora";
+  const m = Math.floor(seconds / 60);
+  if (m < 60) return `há ${m} min`;
+  const h = Math.floor(m / 60);
+  if (h < 24) return `há ${h} h ${m % 60} min`;
+  return `há ${Math.floor(h / 24)} d`;
+}
+
+function uptime(seconds) {
+  const h = Math.floor(seconds / 3600), m = Math.floor((seconds % 3600) / 60);
+  return h ? `${h} h ${m} min` : m ? `${m} min` : "menos de 1 min";
+}
+
+function tile(state, key, value, hint, onclick) {
+  return el("div", { class: `tile ${state}${onclick ? " link" : ""}`, onclick,
+                     role: onclick ? "button" : null, tabindex: onclick ? "0" : null,
+                     onkeydown: onclick ? (ev) => { if (ev.key === "Enter") onclick(); } : null },
+    el("div", { class: "k" }, key), el("div", { class: "v", title: typeof value === "string" ? value : null }, value),
+    el("div", { class: "h", title: hint }, hint));
+}
+
+function renderStatus(st) {
+  const c = st.connections;
+  const jobs = st.jobs;
+  const busy = jobs.running > 0;
+  const tiles = [
+    tile("ok", "Daemon", "no ar", `há ${uptime(st.now - st.started_at)}`),
+    tile(busy ? "run" : "ok", "Ciclos",
+      busy ? [el("span", { class: "pulse", "aria-hidden": "true" }), `${jobs.running} rodando`] : "parado, esperando erro",
+      `${jobs.waiting} na fila · até ${jobs.max} ao mesmo tempo`),
+    st.docker.ok
+      ? tile("ok", "Docker", `ok · ${st.docker.version}`, `${st.docker.sandbox_containers} container(s) da sandbox`)
+      : tile("bad", "Docker", "fora do ar", "sem Docker o agente não valida correções"),
+    tile(c.llm.ready ? "ok" : "bad", "Modelo", c.llm.model || "—",
+      c.llm.manual ? "modo manual (sem API)" : c.llm.ready ? "chave configurada" : "falta a chave: abra Conexões",
+      () => showView("connections")),
+    tile(c.github.mode === "pr" ? "ok" : "warn", "Pull Requests",
+      c.github.mode === "pr" ? c.github.repo : "só rascunho",
+      c.github.mode === "pr" ? "abre PR no GitHub" : "configure o GitHub em Conexões",
+      () => showView("connections")),
+    tile(c.alerts.ready ? "ok" : "warn", "Alertas", c.alerts.ready ? "ligados" : "desligados",
+      c.alerts.ready ? "webhook configurado" : "sem webhook", () => showView("connections")),
+    tile(st.last_event_at ? "ok" : "warn", "Eventos da aplicação",
+      st.last_event_at ? `último ${ago(st.now - st.last_event_at)}` : "nenhum ainda",
+      `${st.events_24h} nas últimas 24 h · ${st.incidents.total} incidente(s)`,
+      () => showView("connections")),
+  ];
+  const box = document.getElementById("status");
+  box.replaceChildren(...tiles);
+  const dot = document.getElementById("tab-connections");
+  const missing = !c.llm.ready;
+  dot.replaceChildren("Conexões", missing ? el("span", { class: "dot", title: "falta configurar" }) : null);
+}
+
+async function loadStatus() {
+  try {
+    lastStatus = await getJson("/api/status");
+    document.getElementById("live").classList.remove("off");
+    renderStatus(lastStatus);
+  } catch (_) {
+    document.getElementById("live").classList.add("off");
+  }
+}
+
+function activityItem() {
+  const running = lastStatus && lastStatus.jobs.running > 0;
+  return el("div", { class: `item pinned${selected === ACTIVITY ? " selected" : ""}`,
+                     onclick: () => { selected = ACTIVITY; refresh(); } },
+    el("div", { class: "row" }, el("span", { class: "exc" },
+      running ? el("span", { class: "pulse", "aria-hidden": "true" }) : null, "Atividade ao vivo")),
+    el("div", { class: "where" }, "o que o daemon fez por último, em todos os incidentes"));
+}
+
+function renderActivity() {
+  const container = document.getElementById("detail");
+  const entries = lastStatus ? lastStatus.activity : [];
+  const card = el("div", { class: "card" }, el("h2", {}, "Atividade ao vivo"),
+    entries.length ? el("ul", { class: "feed" }, entries.map((e) => el("li", {},
+      el("span", { class: "when" }, time(e.at)),
+      el("b", { class: e.step === "error" || (e.step || "").endsWith("failed") ? "bad" : "" }, STEP[e.step] || e.step),
+      el("a", { onclick: () => { selected = e.event_id; refresh(); } }, `${e.exception_type} · ${e.event_id}`))))
+      : el("div", { class: "info" }, "Nada ainda. Quando a aplicação mandar um erro, cada passo do agente aparece aqui."));
+  container.replaceChildren(card);
+}
+
+// ---------- Abas ----------
+
+let view = "incidents";
+
+function showView(name) {
+  view = name;
+  document.getElementById("incidents").classList.toggle("hide", name !== "incidents");
+  document.getElementById("connections").classList.toggle("hide", name !== "connections");
+  document.getElementById("tab-incidents").setAttribute("aria-selected", String(name === "incidents"));
+  document.getElementById("tab-connections").setAttribute("aria-selected", String(name === "connections"));
+  if (name === "connections") loadConnections();
+  else refresh();
+}
+document.getElementById("tab-incidents").onclick = () => showView("incidents");
+document.getElementById("tab-connections").onclick = () => showView("connections");
+
+// ---------- Conexões ----------
+
+const MODEL_SUGGESTIONS = [
+  "anthropic/claude-sonnet-5-5", "anthropic/claude-opus-5-5", "anthropic/claude-haiku-5-5",
+  "manual/piloto",
+];
+let fields = {};
+let settingsFile = "";
+
+function sourceTag(f) {
+  if (!f.source) return el("span", { class: "src" }, "não configurado");
+  if (f.source === "ambiente") return el("span", { class: "src" }, `do ambiente (${f.env})`);
+  return el("span", { class: `src ${f.source}` }, f.source === "painel" ? "salvo no painel" : "padrão");
+}
+
+function input(f) {
+  const id = `f-${f.name}`;
+  let control;
+  if (f.kind === "bool") {
+    control = el("label", { class: "check" },
+      el("input", { type: "checkbox", id, checked: f.value === "true" }), f.label);
+    return el("div", { class: "field", "data-name": f.name },
+      el("label", {}, el("span", {}), sourceTag(f)), control);
+  }
+  if (f.kind === "choice") {
+    control = el("select", { id }, f.choices.map((c) => el("option", { value: c, selected: c === f.value },
+      { masked: "mascarado (padrão)", minimal: "mínimo", full: "completo" }[c] || c)));
+  } else {
+    control = el("input", {
+      id, type: f.secret ? "password" : "text", autocomplete: "off", spellcheck: "false",
+      list: f.name === "llm_model" ? "model-list" : null,
+      value: f.secret ? "" : (f.source === "padrão" ? "" : f.value || ""),
+      placeholder: f.secret ? (f.configured ? `configurada ${f.value} · digite para trocar` : "cole aqui")
+        : (f.source === "padrão" ? f.value : ""),
+    });
+  }
+  const clear = f.source === "painel" ? el("button", { type: "button", class: "clear",
+    onclick: () => saveFields({ [f.name]: null }, document.querySelector(`[data-name=${f.name}]`)
+      .closest(".conn").querySelector(".result")) }, "remover") : null;
+  return el("div", { class: "field", "data-name": f.name },
+    el("label", { for: id }, el("span", {}, f.label), el("span", {}, sourceTag(f), " ", clear)), control);
+}
+
+function collect(card) {
+  const changes = {};
+  for (const node of card.querySelectorAll("[data-name]")) {
+    const f = fields[node.dataset.name];
+    const control = node.querySelector("input, select");
+    if (f.kind === "bool") {
+      if (String(control.checked) !== f.value) changes[f.name] = control.checked;
+    } else if (f.secret) {
+      if (control.value.trim()) changes[f.name] = control.value.trim();
+    } else {
+      const current = f.source === "padrão" ? "" : (f.value || "");
+      if (control.value.trim() !== current) changes[f.name] = control.value.trim();
+    }
+  }
+  return changes;
+}
+
+function say(box, ok, message) {
+  box.replaceChildren(el("span", { class: ok ? "ok" : "bad" }, ok ? "✓ " : "✗ "), message);
+}
+
+async function saveFields(changes, box) {
+  if (!Object.keys(changes).length) { say(box, true, "Nada mudou."); return false; }
+  try {
+    const data = await getJson("/api/settings", "PUT", changes);
+    applySettings(data);
+    // Redesenha só os campos salvos: origem ("salvo no painel") e chave mascarada atualizadas,
+    // sem apagar o que estiver sendo digitado nos outros.
+    for (const name of Object.keys(changes)) {
+      const node = document.querySelector(`#connections [data-name="${name}"]`);
+      if (node) node.replaceWith(input(fields[name]));
+    }
+    say(box, true, "Salvo. Vale a partir do próximo ciclo.");
+    loadStatus();
+    return true;
+  } catch (err) {
+    say(box, false, err.message);
+    return false;
+  }
+}
+
+function connCard(title, sub, names, testUrl, testLabel, extra) {
+  const box = el("div", { class: "result", role: "status" });
+  const card = el("div", { class: "card conn" },
+    el("h3", {}, title), el("p", { class: "sub" }, sub),
+    names.map((n) => input(fields[n])), extra || null);
+  const save = el("button", { type: "button" }, "Salvar");
+  save.onclick = async () => { save.disabled = true; await saveFields(collect(card), box); save.disabled = false; };
+  const buttons = [save];
+  if (testUrl) {
+    const test = el("button", { type: "button", class: "secondary" }, testLabel);
+    test.onclick = async () => {
+      test.disabled = true;
+      const pending = collect(card);
+      if (Object.keys(pending).length && !(await saveFields(pending, box))) { test.disabled = false; return; }
+      box.replaceChildren("Testando…");
+      try {
+        const r = await getJson(testUrl, "POST");
+        say(box, r.ok, r.message);
+      } catch (err) { say(box, false, err.message); }
+      test.disabled = false;
+    };
+    buttons.push(test);
+  }
+  card.append(el("div", { class: "actions" }, buttons), box);
+  return card;
+}
+
+let sdkInfo = null;
+
+function sdkCard() {
+  const url = sdkInfo ? sdkInfo.events_url : "http://127.0.0.1:8787/events";
+  const health = sdkInfo ? sdkInfo.health_url : "http://127.0.0.1:8787/health";
+  const env = [
+    `$env:REPROMEND_ENABLED = "true"`,
+    `$env:REPROMEND_DAEMON_URL = "${url}"`,
+    sdkInfo && sdkInfo.token_required ? `$env:REPROMEND_TOKEN = "<o mesmo REPROMEND_TOKEN do daemon>"` : null,
+    `$env:REPROMEND_COMMIT_SHA = git rev-parse HEAD`,
+  ].filter(Boolean).join("\n");
+  const code = [
+    "from repromend.sdk.middleware import ReproMendMiddleware",
+    "",
+    "app.add_middleware(",
+    "    ReproMendMiddleware,",
+    '    redact_fields=["cpf", "cnpj", "senha"],',
+    ")",
+  ].join("\n");
+  const block = (text) => el("div", {}, el("pre", {}, text), copyButton(text));
+  return el("div", { class: "card conn" },
+    el("h3", {}, "Sua aplicação (SDK)"),
+    el("p", { class: "sub" }, "A aplicação manda cada erro não tratado para este daemon."),
+    el("div", { id: "sdk-live", class: "result" }),
+    el("ol", { class: "steps-sdk" },
+      el("li", {}, "Instale na aplicação: ", block('pip install "repromend[sdk]"')),
+      el("li", {}, "Ligue o middleware (FastAPI/ASGI):", block(code)),
+      el("li", {}, "Defina o ambiente onde a aplicação roda:", block(env)),
+      el("li", {}, "Confira, da máquina da aplicação, se ela alcança o daemon:",
+        block(`Invoke-RestMethod ${health}`))),
+    input(fields.public_url),
+    el("p", { class: "sub" }, "Endereço público: use quando a aplicação estiver em outra máquina ou container. "
+      + "Ele também vai no link dos alertas."),
+    (() => {
+      const box = el("div", { class: "result", role: "status" });
+      const save = el("button", { type: "button" }, "Salvar endereço");
+      save.onclick = async () => {
+        const changes = collect(save.closest(".conn"));
+        if (await saveFields(changes, box)) loadConnections();
+      };
+      return el("div", {}, el("div", { class: "actions" }, save), box);
+    })());
+}
+
+function refreshSdkLive() {
+  const live = document.getElementById("sdk-live");
+  if (!live || !lastStatus) return;
+  const st = lastStatus;
+  live.replaceChildren(st.last_event_at
+    ? el("span", { class: "ok" }, `✓ Recebendo: último evento ${ago(st.now - st.last_event_at)}, ${st.events_24h} nas últimas 24 h.`)
+    : el("span", { class: "s-waiting_llm" }, "Nenhum evento recebido ainda."));
+}
+
+function applySettings(data) {
+  fields = Object.fromEntries(data.fields.map((f) => [f.name, f]));
+  settingsFile = data.file;
+}
+
+async function loadConnections() {
+  const root = document.getElementById("connections");
+  try {
+    applySettings(await getJson("/api/settings"));
+    sdkInfo = await getJson("/api/connections/sdk");
+  } catch (err) {
+    root.replaceChildren(el("p", { class: "intro bad" }, `Não deu para ler as configurações: ${err.message}`));
+    return;
+  }
+  const datalist = el("datalist", { id: "model-list" }, MODEL_SUGGESTIONS.map((m) => el("option", { value: m })));
+  root.replaceChildren(
+    el("p", { class: "intro" },
+      "Configure aqui o que o ReproMend usa. O que você salva vale mais que as variáveis de ambiente "
+      + "e fica em ", el("code", {}, settingsFile), ", na pasta de estado do daemon (fora do Git). "
+      + "As chaves nunca voltam para o navegador: o painel mostra só os 4 últimos caracteres."),
+    datalist,
+    el("div", { class: "conn-grid" },
+      connCard("Modelo (LLM)", "Quem escreve o teste de reprodução e a correção. Use o formato do LiteLLM "
+        + "(provedor/modelo). Sem API, use manual/piloto.",
+        ["llm_model", "llm_api_key", "llm_api_base"], "/api/connections/llm/test", "Testar o modelo"),
+      sdkCard(),
+      connCard("GitHub (Pull Requests)", "Para abrir o PR da correção. O token precisa de permissão de "
+        + "escrita em conteúdo e pull requests no repositório.",
+        ["github_token", "github_repo", "github_base_branch", "pr_dry_run"],
+        "/api/connections/github/test", "Testar o acesso"),
+      connCard("Alertas (webhook)", "Avisa quando um incidente termina ou vem de um serviço externo.",
+        ["alert_webhook_url", "alert_token", "alert_detail"],
+        "/api/connections/alerts/test", "Enviar alerta de teste"),
+    ));
+  refreshSdkLive();
 }
 
 loadInfo();

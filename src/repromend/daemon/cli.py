@@ -87,6 +87,8 @@ def serve(host: str = "127.0.0.1", port: int = 8787, reload: bool = False) -> No
             err=True,
         )
         raise typer.Exit(code=2)
+    shown = "127.0.0.1" if host in ("0.0.0.0", "::") else host
+    typer.echo(f"Painel: http://{shown}:{port}/ui (status ao vivo e aba Conexões)")
     uvicorn.run("repromend.daemon.api:app", host=host, port=port, reload=reload)
 
 
@@ -220,31 +222,11 @@ def replay(
 @app.command("alert-test")
 def alert_test() -> None:
     """Envia um alerta de exemplo para REPROMEND_ALERT_WEBHOOK_URL (confere o receptor)."""
-    from repromend.schemas.events import ErrorEvent, ExternalDiagnosis
-
     url = alerts.webhook_url()
     if url is None:
         typer.echo(f"Defina {alerts.ALERT_URL_ENV} com uma URL http(s).", err=True)
         raise typer.Exit(code=1)
-    event = ErrorEvent(
-        event_id="alerttest",
-        fingerprint="alerttest",
-        environment="teste",
-        exception_type="ReadTimeout",
-        exception_message="The read operation timed out",
-        culprit_file="app/clientes/sync.py",
-        culprit_function="sincronizar_clientes",
-        frames=[],
-    )
-    diagnosis = ExternalDiagnosis(
-        service="API de exemplo",
-        category="timeout",
-        diagnosis="A chamada ao serviço api.exemplo.com passou do tempo limite.",
-        action="Este é um alerta de teste do ReproMend: nada a fazer.",
-        host="api.exemplo.com",
-        rule="alert-test",
-    )
-    payload = alerts.build_alert(event, "external", diagnosis=diagnosis)
+    payload = alerts.sample_alert()
     ok, detail = alerts.send_alert(payload, url, os.getenv(alerts.ALERT_TOKEN_ENV) or None)
     typer.echo(f"Alerta de teste: {detail}")
     if not ok:

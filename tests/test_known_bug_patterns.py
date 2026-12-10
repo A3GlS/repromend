@@ -148,7 +148,7 @@ def test_pr_failure_keeps_the_fix_as_a_draft(
     calls: list[bool] = []
 
     class _Creator:
-        def __init__(self, dry_run: bool | None = None, drafts_dir: Any = None) -> None:
+        def __init__(self, dry_run: bool | None = None, **kwargs: Any) -> None:
             self.dry_run = bool(dry_run)
 
         def create_fix_pr(self, *args: Any, **kwargs: Any) -> PRResult:
