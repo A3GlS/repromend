@@ -2115,6 +2115,7 @@
     const PATROL_MIN_MS = 15 * 1000;
     const PATROL_MAX_MS = 40 * 1000;
     const WALK_PX_PER_S = 45;
+    const BUSY_RETRY_MS = 5 * 1000;
     const RARE_CHANCE = 0.12;            // a cada parada da patrulha, 12% de fazer algo raro
     const SLEEP_MS = 30 * 1000;
 
@@ -2247,8 +2248,12 @@
         for (const r of options) { roll -= r.weight; if (roll < 0) { r.run(); return; } }
       }
 
+      // Se estiver ocupado (falando, andando, dormindo), tenta de novo em poucos segundos em vez de
+      // esperar a próxima parada inteira: assim, clicar para ler as falas não o deixa parado de vez.
       function tick() {
-        if (active() && !sleeping && say.hidden && !box.classList.contains("walking")) {
+        const busy = sleeping || !say.hidden || box.classList.contains("walking");
+        if (active() && busy) { setTimeout(tick, BUSY_RETRY_MS); return; }
+        if (active()) {
           if (Math.random() < RARE_CHANCE) rare();
           else if (botMode === "walk" && !quiet() && range() > 40) {
             // Às vezes vai até a borda; senão, escolhe um ponto qualquer longe o bastante.
