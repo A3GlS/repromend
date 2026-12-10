@@ -219,17 +219,41 @@
   @keyframes leg-a { 0% { opacity: 1; } 50% { opacity: 0; } }
   @keyframes leg-b { 0% { opacity: 0; } 50% { opacity: 1; } }
   #mascot.facing-right svg { scale: -1 1; }
-  #mascot .bubble { pointer-events: auto; position: relative; margin-bottom: 52px;
+  /* O balão fica ao lado do robô (esquerda por padrão; direita quando ele está no lado esquerdo da tela). */
+  #mascot .bubble { pointer-events: auto; position: absolute; bottom: 52px; right: calc(100% + 8px);
+                    width: max-content; max-width: 240px;
                     background: var(--panel); color: var(--ink); border: 2px solid var(--ink);
                     border-radius: 4px; padding: 6px 10px; font: 700 13px/1.2 ui-monospace, Consolas, monospace;
-                    max-width: 240px; box-shadow: 3px 3px 0 var(--line); }
+                    box-shadow: 3px 3px 0 var(--line); }
   #mascot .bubble::after { content: ""; position: absolute; right: -9px; bottom: 8px;
                            border: 7px solid transparent; border-left-color: var(--ink); border-right: 0; }
+  #mascot.bubble-right .bubble { right: auto; left: calc(100% + 8px); }
+  #mascot.bubble-right .bubble::after { right: auto; left: -9px; border: 7px solid transparent;
+                                        border-right-color: var(--ink); border-left: 0; }
+  #mascot button:hover .blink { filter: brightness(1.5); }
+  /* Reações e comportamentos raros. */
+  #mascot.jump svg { animation: jump .55s ease-out; }
+  @keyframes jump { 40% { transform: translateY(-14px); } 70% { transform: translateY(0); }
+                    85% { transform: translateY(-3px); } }
+  #mascot.shake svg { animation: shake .2s steps(1) 4; }
+  @keyframes shake { 0% { transform: translateX(-3px); } 50% { transform: translateX(3px); } }
+  #mascot.dance svg { animation: dance .6s steps(1) 4; }
+  @keyframes dance { 0% { transform: translateY(0); scale: 1 1; } 25% { transform: translateY(-6px); }
+                     50% { transform: translateY(0); scale: -1 1; } 75% { transform: translateY(-6px); } }
+  #mascot.glitch svg { animation: glitch .15s steps(1) 8; }
+  @keyframes glitch { 0% { filter: hue-rotate(120deg); transform: translateX(2px); }
+                      50% { filter: invert(1); transform: translate(-2px, 1px); } }
+  #mascot.scan .blink { animation: scan .25s steps(1) 8; }
+  @keyframes scan { 50% { opacity: .15; } }
+  #mascot.look svg { animation: look 1.6s steps(1); }
+  @keyframes look { 0%, 60% { scale: -1 1; } 30%, 100% { scale: 1 1; } }
+  #mascot.sleeping svg { animation: bob 5s ease-in-out infinite; }
+  #mascot.sleeping .blink { animation: none; opacity: .2; }
   #mascot .bubble[hidden] { display: none; }
   #mascot .blink { animation: blink 3.2s steps(1) infinite; }
   @keyframes blink { 0%, 92% { opacity: 1; } 93%, 97% { opacity: 0; } }
-  @media (prefers-reduced-motion: reduce) { #mascot .blink, #mascot svg { animation: none; } }
-  @media (max-width: 760px) { #mascot svg { width: 48px; height: 54px; } #mascot .bubble { margin-bottom: 38px; } }
+  @media (prefers-reduced-motion: reduce) { #mascot .blink, #mascot svg { animation: none !important; } }
+  @media (max-width: 760px) { #mascot svg { width: 48px; height: 54px; } #mascot .bubble { bottom: 38px; } }
 </style>
 </head>
 <body>
@@ -640,6 +664,7 @@ async function loadStatus() {
     lastStatus = await getJson("/api/status");
     document.getElementById("live").classList.remove("off");
     renderStatus(lastStatus);
+    Bot.react(lastStatus);
   } catch (_) {
     document.getElementById("live").classList.add("off");
   }
@@ -1069,92 +1094,201 @@ const DEEP_CHANCE = 0.15;                    // 15% das falas são existenciais
 const IDLE_MIN_MS = 3 * 60 * 1000;           // fala sozinho entre 3 e 8 minutos
 const IDLE_MAX_MS = 8 * 60 * 1000;
 
-(() => {
-  const bot = document.getElementById("mascot-bot");
-  const say = document.getElementById("mascot-say");
-  let timer = null;
-  let last = "";
-  bot.append(drawBot());
+// Reações a cliques e ao que o daemon está fazendo.
+const ANNOYED_LINES = [
+  "Ei! Estou trabalhando.",
+  "Clicar mais rápido não acha bug mais rápido.",
+  "Isso foi um teste de carga? Passei.",
+  "Vou registrar isso como incidente.",
+];
+const WAKE_LINES = [
+  "Hã? Eu não estava dormindo.",
+  "Só estava economizando CPU.",
+  "Sonhei com uma suíte 100% verde.",
+];
+const JUMP_LINES = ["Boing!", "Salto de verificação concluído.", "Pulo, logo existo."];
 
-  function pickLine() {
-    const pool = Math.random() < DEEP_CHANCE ? BOT_DEEP_LINES : BOT_LINES;
-    let line;
-    do { line = pool[Math.floor(Math.random() * pool.length)]; } while (line === last && pool.length > 1);
-    return (last = line);
-  }
-  function hide() { say.hidden = true; bot.setAttribute("aria-expanded", "false"); }
-  function speak() {
-    say.textContent = pickLine();
-    say.hidden = false;
-    bot.setAttribute("aria-expanded", "true");
-    clearTimeout(timer);
-    timer = setTimeout(hide, 3000 + say.textContent.length * 60);
-  }
-  function idleTalk() {
-    const wait = IDLE_MIN_MS + Math.random() * (IDLE_MAX_MS - IDLE_MIN_MS);
-    setTimeout(() => { if (!document.hidden && say.hidden && botMode !== "off") speak(); idleTalk(); }, wait);
-  }
-
-  bot.onclick = () => { if (say.hidden) speak(); else { clearTimeout(timer); hide(); } };
-  idleTalk();
-})();
-
-// Patrulha: de tempos em tempos o robô anda pelo rodapé, até metade da tela, e para.
 const PATROL_MIN_MS = 15 * 1000;
 const PATROL_MAX_MS = 40 * 1000;
 const WALK_PX_PER_S = 45;
+const RARE_CHANCE = 0.12;            // a cada parada da patrulha, 12% de fazer algo raro
+const SLEEP_MS = 30 * 1000;
 
 // Preferência do robô, guardada só neste navegador: andando, só no canto (balança) ou desligado.
 const BOT_MODES = ["walk", "corner", "off"];
 let botMode = BOT_MODES.includes(localStorage.getItem("repromend.bot"))
   ? localStorage.getItem("repromend.bot") : "walk";
-let backToCorner = () => {};
 
-function applyBotMode(mode) {
-  botMode = mode;
-  localStorage.setItem("repromend.bot", mode);
-  document.getElementById("bot-mode").value = mode;
+const Bot = (() => {
   const box = document.getElementById("mascot");
-  box.hidden = mode === "off";
-  if (mode !== "walk") backToCorner();
-}
+  const bot = document.getElementById("mascot-bot");
+  const say = document.getElementById("mascot-say");
+  bot.append(drawBot());
 
-function patrol() {
-  const box = document.getElementById("mascot");
-  let x = 0;
-  const range = () => Math.max(0, Math.min(innerWidth * 0.5, innerWidth - 340));
-  let walkTimer = null;
-  // Fora do modo "andando": volta direto para o canto, sem passos, virado para a frente.
-  backToCorner = () => {
+  let x = 0;                 // deslocamento a partir do canto direito (0 ou negativo)
+  let sayTimer = null, walkTimer = null, actTimer = null;
+  let last = "";
+  let sleeping = false;
+  let clicks = [];
+  let prev = null;           // último status visto, para reagir a mudanças
+
+  const quiet = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
+  const active = () => botMode !== "off" && !document.hidden;
+  const botWidth = () => bot.offsetWidth || 64;
+  const range = () => Math.max(0, innerWidth - botWidth() - 36);   // até a borda esquerda
+  const pick = (list) => list[Math.floor(Math.random() * list.length)];
+
+  function placeBubble() {
+    box.classList.toggle("bubble-right", bot.getBoundingClientRect().left < 270);
+  }
+  // Para onde estiver (no meio de uma caminhada, para falar sem o balão sair da tela).
+  function halt() {
+    if (!box.classList.contains("walking")) return;
+    clearTimeout(walkTimer);
+    x = new DOMMatrixReadOnly(getComputedStyle(box).transform).m41;
+    box.style.transitionDuration = "0s";
+    box.style.transform = `translateX(${x}px)`;
+    box.classList.remove("walking");
+  }
+  function hide() { say.hidden = true; bot.setAttribute("aria-expanded", "false"); }
+  function speak(text, ms) {
+    halt();
+    placeBubble();
+    say.textContent = text;
+    say.hidden = false;
+    bot.setAttribute("aria-expanded", "true");
+    clearTimeout(sayTimer);
+    sayTimer = setTimeout(hide, ms || 3000 + text.length * 60);
+  }
+  function randomLine() {
+    const pool = Math.random() < DEEP_CHANCE ? BOT_DEEP_LINES : BOT_LINES;
+    let line;
+    do { line = pick(pool); } while (line === last && pool.length > 1);
+    return (last = line);
+  }
+  function play(cls, ms) {
+    if (quiet()) return;
+    box.classList.remove(cls);
+    void box.offsetWidth;                // reinicia a animação se já estava tocando
+    box.classList.add(cls);
+    setTimeout(() => box.classList.remove(cls), ms);
+  }
+
+  function walkTo(target) {
+    target = Math.max(-range(), Math.min(0, target));
+    const seconds = Math.abs(target - x) / WALK_PX_PER_S;
+    if (seconds < 0.3) return 0;
+    box.classList.toggle("facing-right", target > x);
+    box.classList.add("walking");
+    box.style.transitionDuration = `${seconds}s`;
+    box.style.transform = `translateX(${target}px)`;
+    hide();
+    x = target;
+    clearTimeout(walkTimer);
+    walkTimer = setTimeout(() => box.classList.remove("walking"), seconds * 1000);
+    return seconds * 1000;
+  }
+  function backToCorner() {
     clearTimeout(walkTimer);
     box.classList.remove("walking", "facing-right");
     box.style.transitionDuration = "0s";
     box.style.transform = "translateX(0px)";
     x = 0;
-  };
-  function step() {
-    const quiet = matchMedia("(prefers-reduced-motion: reduce)").matches;
-    if (botMode === "walk" && !document.hidden && !quiet && range() > 40) {
-      let target = -Math.random() * range();
-      if (Math.abs(target - x) < 40) target = x > -range() / 2 ? -range() : 0;
-      const seconds = Math.abs(target - x) / WALK_PX_PER_S;
-      box.classList.toggle("facing-right", target > x);
-      box.classList.add("walking");
-      box.style.transitionDuration = `${seconds}s`;
-      box.style.transform = `translateX(${target}px)`;
-      x = target;
-      clearTimeout(walkTimer);
-      walkTimer = setTimeout(() => box.classList.remove("walking"), seconds * 1000);
-    }
-    setTimeout(step, PATROL_MIN_MS + Math.random() * (PATROL_MAX_MS - PATROL_MIN_MS));
   }
+
+  function sleep() {
+    sleeping = true;
+    box.classList.add("sleeping");
+    speak("zZz", SLEEP_MS);
+    clearTimeout(actTimer);
+    actTimer = setTimeout(() => wake(false), SLEEP_MS);
+  }
+  function wake(poked) {
+    if (!sleeping) return;
+    sleeping = false;
+    box.classList.remove("sleeping");
+    clearTimeout(actTimer);
+    if (poked) { play("jump", 600); speak(pick(WAKE_LINES)); } else hide();
+  }
+
+  // Comportamentos raros. Os que andam só valem no modo "andando".
+  const RARE = [
+    { weight: 3, run: sleep },
+    { weight: 2, moves: true, run: () => { play("dance", 2500); speak("♪ bip bup bip ♪", 2600); } },
+    { weight: 2, run: () => { play("glitch", 1300); speak("ERRO 418: sou um bule. Brincadeira.", 2500); } },
+    { weight: 3, run: () => { play("scan", 2100); speak("Escaneando o módulo... nada. Por enquanto."); } },
+    { weight: 2, run: () => { play("look", 1700); speak("Alguém aí?"); } },
+    { weight: 2, walks: true, run: () => {
+      const edge = x > -range() / 2 ? -range() : 0;
+      const ms = walkTo(edge);
+      setTimeout(() => speak(edge ? "Fim da tela. Daqui não passo." : "De volta à base."), ms);
+    } },
+  ];
+  function rare() {
+    const options = RARE.filter((r) => (!r.walks || botMode === "walk") && (!(r.moves || r.walks) || !quiet()));
+    let roll = Math.random() * options.reduce((n, r) => n + r.weight, 0);
+    for (const r of options) { roll -= r.weight; if (roll < 0) { r.run(); return; } }
+  }
+
+  function tick() {
+    if (active() && !sleeping && say.hidden) {
+      if (Math.random() < RARE_CHANCE) rare();
+      else if (botMode === "walk" && !quiet() && range() > 40) {
+        // Às vezes vai até a borda; senão, escolhe um ponto qualquer longe o bastante.
+        let target = Math.random() < 0.2 ? (x > -range() / 2 ? -range() : 0) : -Math.random() * range();
+        if (Math.abs(target - x) < 60) target = x > -range() / 2 ? -range() : 0;
+        walkTo(target);
+      }
+    }
+    setTimeout(tick, PATROL_MIN_MS + Math.random() * (PATROL_MAX_MS - PATROL_MIN_MS));
+  }
+  function idleTalk() {
+    const wait = IDLE_MIN_MS + Math.random() * (IDLE_MAX_MS - IDLE_MIN_MS);
+    setTimeout(() => { if (active() && !sleeping && say.hidden) speak(randomLine()); idleTalk(); }, wait);
+  }
+
+  bot.onclick = () => {
+    if (sleeping) { wake(true); return; }
+    const now = Date.now();
+    clicks = clicks.filter((t) => now - t < 2000).concat(now);
+    if (clicks.length >= 5) { clicks = []; play("shake", 800); speak(pick(ANNOYED_LINES)); return; }
+    if (say.hidden) speak(randomLine()); else { clearTimeout(sayTimer); hide(); }
+  };
+  bot.ondblclick = () => { if (!sleeping) { play("jump", 600); speak(pick(JUMP_LINES)); } };
+
   addEventListener("resize", () => {
     if (x < -range()) { x = -range(); box.style.transitionDuration = "0s"; box.style.transform = `translateX(${x}px)`; }
   });
-  setTimeout(step, 4000);
+  setTimeout(tick, 4000);
+  idleTalk();
+
+  return {
+    setMode(mode) {
+      if (mode === "off") { wake(false); hide(); }
+      if (mode !== "walk") backToCorner();
+    },
+    // Reage ao que muda no daemon: ciclo começando, bug corrigido, Docker caindo.
+    react(st) {
+      const fixed = (st.incidents.by_status || {}).fixed || 0;
+      const now = { running: st.jobs.running, fixed, docker: st.docker.ok };
+      if (prev && botMode !== "off") {
+        if (now.fixed > prev.fixed) { wake(false); play("dance", 2500); speak("Corrigido! Mais um pra conta."); }
+        else if (now.running > prev.running) { wake(false); play("jump", 600); speak("Bug à vista! Começando o ciclo."); }
+        else if (prev.docker && !now.docker) { wake(false); play("shake", 800); speak("Cadê o Docker? Sem ele não testo nada."); }
+      }
+      prev = now;
+    },
+  };
+})();
+
+function applyBotMode(mode) {
+  botMode = mode;
+  localStorage.setItem("repromend.bot", mode);
+  document.getElementById("bot-mode").value = mode;
+  document.getElementById("mascot").hidden = mode === "off";
+  Bot.setMode(mode);
 }
 
-patrol();
 document.getElementById("bot-mode").onchange = (ev) => applyBotMode(ev.target.value);
 applyBotMode(botMode);
 
