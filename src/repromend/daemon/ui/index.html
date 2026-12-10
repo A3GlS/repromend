@@ -201,7 +201,18 @@
   #mascot button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
   #mascot svg { width: 64px; height: 72px; image-rendering: pixelated; display: block;
                 filter: drop-shadow(0 2px 4px rgb(0 0 0 / .35)); }
-  #mascot button:hover svg { transform: translateY(-2px); }
+  /* Parado, balança de leve; andando, alterna as pernas. A patrulha move o #mascot inteiro. */
+  #mascot { transition-property: transform; transition-timing-function: linear; }
+  #mascot svg { animation: bob 2.4s ease-in-out infinite; }
+  @keyframes bob { 50% { transform: translateY(-2px); } }
+  #mascot.walking svg { animation: walk .36s steps(1) infinite; }
+  @keyframes walk { 50% { transform: translateY(-1px); } }
+  #mascot .legs-b { display: none; }
+  #mascot.walking .legs-a { animation: leg-a .36s steps(1) infinite; }
+  #mascot.walking .legs-b { display: inline; animation: leg-b .36s steps(1) infinite; }
+  @keyframes leg-a { 0% { opacity: 1; } 50% { opacity: 0; } }
+  @keyframes leg-b { 0% { opacity: 0; } 50% { opacity: 1; } }
+  #mascot.facing-right svg { scale: -1 1; }
   #mascot .bubble { pointer-events: auto; position: relative; margin-bottom: 52px;
                     background: var(--panel); color: var(--ink); border: 2px solid var(--ink);
                     border-radius: 4px; padding: 6px 10px; font: 700 13px/1.2 ui-monospace, Consolas, monospace;
@@ -211,8 +222,7 @@
   #mascot .bubble[hidden] { display: none; }
   #mascot .blink { animation: blink 3.2s steps(1) infinite; }
   @keyframes blink { 0%, 92% { opacity: 1; } 93%, 97% { opacity: 0; } }
-  @media (prefers-reduced-motion: reduce) { #mascot .blink { animation: none; }
-                                            #mascot button:hover svg { transform: none; } }
+  @media (prefers-reduced-motion: reduce) { #mascot .blink, #mascot svg { animation: none; } }
   @media (max-width: 760px) { #mascot svg { width: 48px; height: 54px; } #mascot .bubble { margin-bottom: 38px; } }
 </style>
 </head>
@@ -955,6 +965,11 @@ const BOT = [
   "......KMMK......",
   ".....KKKKKK.....",
 ];
+// Pernas no meio do passo (troca com as duas últimas linhas de BOT enquanto anda).
+const BOT_STEP = [
+  ".....KM..MK.....",
+  "....KK....KK....",
+];
 const BOT_COLORS = { K: "#11151b", M: "#6b7686", L: "#b8c2cf", D: "#2b3442", S: "#3d4756",
                      E: "#ff3b30", R: "#ff6b4a" };
 
@@ -964,15 +979,19 @@ function drawBot() {
   svg.setAttribute("viewBox", "0 0 16 18");
   svg.setAttribute("shape-rendering", "crispEdges");
   svg.setAttribute("aria-hidden", "true");
-  const eyes = document.createElementNS(ns, "g");
-  eyes.setAttribute("class", "blink");
-  BOT.forEach((row, y) => [...row].forEach((ch, x) => {
+  const group = (cls) => { const g = document.createElementNS(ns, "g"); g.setAttribute("class", cls); return g; };
+  const eyes = group("blink"), legsA = group("legs-a"), legsB = group("legs-b");
+  const paint = (rows, top, pick) => rows.forEach((row, i) => [...row].forEach((ch, x) => {
     if (ch === ".") return;
     const rect = document.createElementNS(ns, "rect");
+    const y = top + i;
     for (const [k, v] of Object.entries({ x, y, width: 1, height: 1, fill: BOT_COLORS[ch] })) rect.setAttribute(k, v);
-    (ch === "E" ? eyes : svg).append(rect);
+    pick(ch, y).append(rect);
   }));
-  svg.append(eyes);
+  const legsTop = BOT.length - BOT_STEP.length;
+  paint(BOT, 0, (ch, y) => (ch === "E" ? eyes : y >= legsTop ? legsA : svg));
+  paint(BOT_STEP, legsTop, () => legsB);
+  svg.append(eyes, legsA, legsB);
   return svg;
 }
 
@@ -1065,7 +1084,38 @@ const IDLE_MAX_MS = 8 * 60 * 1000;
 
   bot.onclick = () => { if (say.hidden) speak(); else { clearTimeout(timer); hide(); } };
   idleTalk();
+  patrol();
 })();
+
+// Patrulha: de tempos em tempos o robô anda pelo rodapé, até metade da tela, e para.
+const PATROL_MIN_MS = 15 * 1000;
+const PATROL_MAX_MS = 40 * 1000;
+const WALK_PX_PER_S = 45;
+
+function patrol() {
+  const box = document.getElementById("mascot");
+  let x = 0;
+  const range = () => Math.max(0, Math.min(innerWidth * 0.5, innerWidth - 340));
+  function step() {
+    const quiet = matchMedia("(prefers-reduced-motion: reduce)").matches;
+    if (!document.hidden && !quiet && range() > 40) {
+      let target = -Math.random() * range();
+      if (Math.abs(target - x) < 40) target = x > -range() / 2 ? -range() : 0;
+      const seconds = Math.abs(target - x) / WALK_PX_PER_S;
+      box.classList.toggle("facing-right", target > x);
+      box.classList.add("walking");
+      box.style.transitionDuration = `${seconds}s`;
+      box.style.transform = `translateX(${target}px)`;
+      x = target;
+      setTimeout(() => box.classList.remove("walking"), seconds * 1000);
+    }
+    setTimeout(step, PATROL_MIN_MS + Math.random() * (PATROL_MAX_MS - PATROL_MIN_MS));
+  }
+  addEventListener("resize", () => {
+    if (x < -range()) { x = -range(); box.style.transitionDuration = "0s"; box.style.transform = `translateX(${x}px)`; }
+  });
+  setTimeout(step, 4000);
+}
 
 loadInfo();
 refresh();
