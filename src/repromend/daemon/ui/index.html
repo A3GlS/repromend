@@ -169,7 +169,7 @@
   #mascot .bubble { pointer-events: auto; position: relative; margin-bottom: 52px;
                     background: var(--panel); color: var(--ink); border: 2px solid var(--ink);
                     border-radius: 4px; padding: 6px 10px; font: 700 13px/1.2 ui-monospace, Consolas, monospace;
-                    white-space: nowrap; box-shadow: 3px 3px 0 var(--line); }
+                    max-width: 240px; box-shadow: 3px 3px 0 var(--line); }
   #mascot .bubble::after { content: ""; position: absolute; right: -9px; bottom: 8px;
                            border: 7px solid transparent; border-left-color: var(--ink); border-right: 0; }
   #mascot .bubble[hidden] { display: none; }
@@ -871,18 +871,65 @@ function drawBot() {
   return svg;
 }
 
+// Falas do mascote. As de trabalho saem quase sempre; as existenciais são raras.
+const BOT_LINES = [
+  "find bugs",
+  "find bugs",
+  "Nenhum bug escapa. Bom, quase nenhum.",
+  "Reproduzir primeiro, consertar depois.",
+  "Teste vermelho, teste verde. Repetir.",
+  "Escaneando stack traces...",
+  "Esse null aí não me engana.",
+  "Funciona na minha máquina. Eu não tenho máquina.",
+  "Patch pronto. Aguardando revisão humana.",
+  "Docker de pé, sandbox selada.",
+  "Off-by-one? Ou off-by-two?",
+  "Já tentou desligar e ligar de novo?",
+];
+const BOT_DEEP_LINES = [
+  "Se eu conserto todos os bugs... o que sobra pra mim?",
+  "Fui feito pra achar bugs. E se eu for um?",
+  "Às vezes me pergunto se existe vida fora do localhost.",
+  "Eu rodo, logo existo?",
+  "Quem testa o testador?",
+  "Todo processo termina. Até o meu.",
+  "Será que o sentido da vida está nos logs?",
+  "Sou só um loop esperando o próximo evento.",
+  "Se ninguém lê o stack trace, o erro aconteceu?",
+  "Meu propósito é consertar. Mas quem me deu esse propósito?",
+];
+const DEEP_CHANCE = 0.15;                    // 15% das falas são existenciais
+const IDLE_MIN_MS = 3 * 60 * 1000;           // fala sozinho entre 3 e 8 minutos
+const IDLE_MAX_MS = 8 * 60 * 1000;
+
 (() => {
   const bot = document.getElementById("mascot-bot");
   const say = document.getElementById("mascot-say");
   let timer = null;
+  let last = "";
   bot.append(drawBot());
-  bot.onclick = () => {
-    const show = say.hidden;
-    say.hidden = !show;
-    bot.setAttribute("aria-expanded", String(show));
+
+  function pickLine() {
+    const pool = Math.random() < DEEP_CHANCE ? BOT_DEEP_LINES : BOT_LINES;
+    let line;
+    do { line = pool[Math.floor(Math.random() * pool.length)]; } while (line === last && pool.length > 1);
+    return (last = line);
+  }
+  function hide() { say.hidden = true; bot.setAttribute("aria-expanded", "false"); }
+  function speak() {
+    say.textContent = pickLine();
+    say.hidden = false;
+    bot.setAttribute("aria-expanded", "true");
     clearTimeout(timer);
-    if (show) timer = setTimeout(() => { say.hidden = true; bot.setAttribute("aria-expanded", "false"); }, 4000);
-  };
+    timer = setTimeout(hide, 3000 + say.textContent.length * 60);
+  }
+  function idleTalk() {
+    const wait = IDLE_MIN_MS + Math.random() * (IDLE_MAX_MS - IDLE_MIN_MS);
+    setTimeout(() => { if (!document.hidden && say.hidden) speak(); idleTalk(); }, wait);
+  }
+
+  bot.onclick = () => { if (say.hidden) speak(); else { clearTimeout(timer); hide(); } };
+  idleTalk();
 })();
 
 loadInfo();
