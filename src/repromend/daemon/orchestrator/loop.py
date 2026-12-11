@@ -342,6 +342,9 @@ class HealingOrchestrator:
             ],
             response_format=schema,
             timeout=self.llm_timeout_seconds,
+            # Alguns modelos (ex.: gemini-3.8-flash) recusam `temperature`; o LiteLLM tira o
+            # parâmetro que o provedor não aceita em vez de falhar o ciclo inteiro.
+            drop_params=True,
             **extra,
         )
         raw_content = response.choices[0].message.content

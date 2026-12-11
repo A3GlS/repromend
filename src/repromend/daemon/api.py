@@ -543,6 +543,7 @@ def api_test_llm() -> dict[str, Any]:
             messages=[{"role": "user", "content": "Responda apenas: ok"}],
             max_tokens=5,
             timeout=30,
+            drop_params=True,
             **extra,
         )
     except Exception as exc:

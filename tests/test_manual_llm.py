@@ -101,3 +101,5 @@ def test_api_base_is_passed_to_litellm(monkeypatch: pytest.MonkeyPatch) -> None:
 
     assert captured["api_base"] == "http://10.0.0.5:11434"
     assert captured["model"] == "ollama_chat/qwen"
+    # Modelos que não aceitam temperature (ex.: gemini-3.8-flash) não podem derrubar o ciclo.
+    assert captured["drop_params"] is True
