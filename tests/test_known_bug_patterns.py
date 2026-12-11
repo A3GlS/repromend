@@ -239,3 +239,63 @@ def test_guidance_is_bounded() -> None:
         _agent().model_validate({**_agent().model_dump(), "guidance": ["x" * 401]})
     with pytest.raises(ValidationError):
         _agent().model_validate({**_agent().model_dump(), "guidance": ["x"] * 31})
+
+
+# --- Teste de reprodução sem asserção aceitava qualquer conserto (até o que esconde o erro) ---
+
+
+def test_has_assertion_accepts_assert_and_raises() -> None:
+    assert loop.has_assertion("def test_a():\n    assert f() == 1\n")
+    assert loop.has_assertion(
+        "import pytest\n\ndef test_a():\n    with pytest.raises(KeyError):\n        f()\n"
+    )
+    assert loop.has_assertion(
+        "from pytest import raises\n\ndef test_a():\n    with raises(E):\n        f()\n"
+    )
+
+
+def test_has_assertion_rejects_tests_that_only_call() -> None:
+    assert not loop.has_assertion("def test_a():\n    f()\n")
+    assert not loop.has_assertion("def test_a():\n    assert f()\n\ndef test_b():\n    g()\n")
+    assert not loop.has_assertion("x = 1\n")
+
+
+def test_weak_repro_test_is_asked_again(tmp_path: Path) -> None:
+    orchestrator = HealingOrchestrator(model="anthropic/x", runner=None, state_dir=tmp_path)  # type: ignore[arg-type]
+    weak = ReproTestProposal(
+        test_filename="test_x.py", test_code="def test_x():\n    f()\n", rationale=""
+    )
+    good = ReproTestProposal(
+        test_filename="test_x.py", test_code="def test_x():\n    assert f() == 1\n", rationale=""
+    )
+    answers = [weak, good]
+    prompts: list[str] = []
+
+    def fake(prompt: str, schema: Any) -> ReproTestProposal:
+        prompts.append(prompt)
+        return answers.pop(0)
+
+    orchestrator._call_structured_llm = fake  # type: ignore[method-assign,assignment]
+    steps: list[str] = []
+    orchestrator._progress = lambda step, data: steps.append(step)
+
+    repro = orchestrator._propose_repro_test(_event(), _context(_agent()))
+
+    assert repro is good
+    assert steps == ["repro_weak"]
+    assert "SEU TESTE ANTERIOR FOI RECUSADO" in prompts[1]
+    assert "SEU TESTE ANTERIOR FOI RECUSADO" not in prompts[0]
+
+
+def test_prompts_ask_for_the_right_behavior(tmp_path: Path) -> None:
+    orchestrator = HealingOrchestrator(model="anthropic/x", runner=None, state_dir=tmp_path)  # type: ignore[arg-type]
+    prompts: list[str] = []
+    orchestrator._call_structured_llm = lambda prompt, schema: prompts.append(prompt)  # type: ignore[method-assign,assignment,return-value]
+
+    orchestrator._generate_repro_test(_event(), _context(_agent()))
+    orchestrator._generate_patch(_event(), _context(_agent()), "def test_x(): ...", "saída")
+
+    repro_prompt, patch_prompt = prompts
+    assert "pytest.raises" in repro_prompt
+    assert "só chama a função" in repro_prompt
+    assert "lance essa exceção" in patch_prompt

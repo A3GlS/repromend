@@ -115,7 +115,11 @@ def test_repro_test_never_overwrites_an_existing_test(
     orchestrator = HealingOrchestrator(model="mock", runner=runner, state_dir=tmp_path)  # type: ignore[arg-type]
     answers = iter(
         [
-            ReproTestProposal(test_filename="test_cobertura.py", test_code="x", rationale="r"),
+            ReproTestProposal(
+                test_filename="test_cobertura.py",
+                test_code="def test_r():\n    assert False\n",
+                rationale="r",
+            ),
             PatchProposal(
                 root_cause="c",
                 files={"app/modules/estoque/service.py": "ok"},

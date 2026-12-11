@@ -147,7 +147,11 @@ def test_orchestrator_reports_each_step(tmp_path: Path, monkeypatch: pytest.Monk
     )
     answers = iter(
         [
-            ReproTestProposal(test_filename="test_r.py", test_code="x", rationale="r"),
+            ReproTestProposal(
+                test_filename="test_r.py",
+                test_code="def test_r():\n    assert False\n",
+                rationale="r",
+            ),
             PatchProposal(
                 root_cause="sem guarda",
                 files={"app/modules/estoque/service.py": "ok"},

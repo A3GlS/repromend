@@ -47,6 +47,10 @@ PATCH_CHECKLIST = (
     "ANTES DE RESPONDER, CONFIRA O PATCH:\n"
     "- Corrija a causa. Não troque a exceção por um valor padrão, um `except` que engole o "
     "erro ou um retorno vazio: falha silenciosa grava dado errado sem ninguém ver.\n"
+    "- Se o módulo já declara uma exceção para o caso (ou a rota já captura uma), lance essa "
+    "exceção. Não ignore o pedido em silêncio nem devolva sucesso sem ter feito nada.\n"
+    "- Siga o contrato escrito no código (docstrings e comentários): ele diz o que a função "
+    "deve fazer no caso que quebrou.\n"
     "- Não crie fallback que mostra ou usa dado de outra entidade quando a principal falta.\n"
     "- Se a função lê um estado e depois grava com base nele, a trava (lock, FOR UPDATE, "
     "transação) vem antes da primeira leitura, não depois.\n"
@@ -58,12 +62,64 @@ PATCH_CHECKLIST = (
     "- Revise o próprio conserto como código novo: ele não pode quebrar outro caminho."
 )
 REPRO_CHECKLIST = (
+    "O TESTE CONFERE O COMPORTAMENTO CERTO, NÃO SÓ O ERRO:\n"
+    "- Escreva o teste como ele deve ficar depois da correção: confira o valor devolvido, "
+    "a exceção do próprio módulo (pytest.raises) ou o status HTTP esperado. Hoje ele falha "
+    "com a exceção original; depois do conserto, passa.\n"
+    "- O comportamento certo está no código: docstrings, comentários, exceções já declaradas "
+    "no módulo e rotas que as traduzem em 4xx.\n"
+    "- Um teste que só chama a função e confere que não houve erro não serve: ele aceita "
+    "qualquer conserto, inclusive um que esconde o bug.\n"
     "O TESTE PRECISA SER DETERMINÍSTICO:\n"
     "- Crie no próprio teste os dados de que precisa; não dependa de ordem, de outros "
     "testes, de .env nem de relógio real.\n"
     "- Uma só asserção de caminho: nada de `if` que escolhe entre dois resultados.\n"
     "- Só use combinações de dados que o código real produz (nada de mock impossível)."
 )
+# Quantas vezes pedir outro teste quando o modelo devolve um sem asserção.
+MAX_REPRO_REWRITES = 2
+WEAK_REPRO_FEEDBACK = (
+    "SEU TESTE ANTERIOR FOI RECUSADO: nenhuma função de teste tem `assert` nem "
+    "`pytest.raises`. Ele só chama o código e aceitaria qualquer conserto, inclusive um que "
+    "esconde o erro. Escreva de novo conferindo o comportamento certo depois da correção."
+)
+
+
+def has_assertion(test_code: str) -> bool:
+    """Toda função `test_*` confere algo: tem `assert` ou um `with ...raises(...)`.
+
+    Código que não compila passa aqui; a sandbox é quem mostra o erro de sintaxe.
+    """
+    try:
+        tree = ast.parse(test_code)
+    except SyntaxError:
+        return True
+    tests = [
+        node
+        for node in ast.walk(tree)
+        if isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef) and node.name.startswith("test")
+    ]
+    if not tests:
+        return False
+
+    def checks(func: ast.AST) -> bool:
+        for node in ast.walk(func):
+            if isinstance(node, ast.Assert):
+                return True
+            if isinstance(node, ast.With | ast.AsyncWith):
+                for item in node.items:
+                    call = item.context_expr
+                    if isinstance(call, ast.Call):
+                        name = call.func.attr if isinstance(call.func, ast.Attribute) else (
+                            call.func.id if isinstance(call.func, ast.Name) else ""
+                        )
+                        if name == "raises":
+                            return True
+        return False
+
+    return all(checks(func) for func in tests)
+
+
 # Tamanho máximo de cada nota na memória do módulo (ela volta ao prompt nos próximos ciclos).
 MAX_MEMORY_NOTE_CHARS = 400
 
@@ -82,7 +138,10 @@ class ReproTestProposal(BaseModel):
         description="Nome do arquivo dentro do repro_dir, ex: test_repro_abc.py"
     )
     test_code: str = Field(
-        description="Código pytest completo que reproduz a exceção original"
+        description=(
+            "Código pytest completo: falha hoje com a exceção original e confere (assert ou "
+            "pytest.raises) o comportamento certo depois da correção"
+        )
     )
     rationale: str
 
@@ -180,7 +239,7 @@ class HealingOrchestrator:
             )
 
         # --- FASE RED: gerar e provar o teste de reprodução ---
-        repro = self._generate_repro_test(event, context)
+        repro = self._propose_repro_test(event, context)
         repro_name = safe_test_filename(repro.test_filename)
         repro_rel_path = (Path(agent.test_commands.repro_dir) / repro_name).as_posix()
         repo_path = getattr(self.runner, "repo_path", None)
@@ -290,16 +349,36 @@ class HealingOrchestrator:
             last_stderr=feedback,
         )
 
+    def _propose_repro_test(
+        self, event: ErrorEvent, context: ScopeContextBundle
+    ) -> ReproTestProposal:
+        """Pede o teste de reprodução; se vier sem asserção, pede outro (até MAX_REPRO_REWRITES).
+
+        Um teste que só chama a função passa com qualquer conserto, inclusive um que esconde o
+        erro: foi assim que correções erradas chegaram a GREEN.
+        """
+        repro = self._generate_repro_test(event, context)
+        for attempt in range(1, MAX_REPRO_REWRITES + 1):
+            if has_assertion(repro.test_code):
+                return repro
+            self._report("repro_weak", attempt=attempt, of=MAX_REPRO_REWRITES)
+            repro = self._generate_repro_test(event, context, feedback=WEAK_REPRO_FEEDBACK)
+        if not has_assertion(repro.test_code):
+            self._report("repro_weak", attempt=None, of=MAX_REPRO_REWRITES)
+        return repro
+
     def _generate_repro_test(
         self,
         event: ErrorEvent,
         context: ScopeContextBundle,
+        feedback: str = "",
     ) -> ReproTestProposal:
         event_json = json.dumps(prompt_event_view(event), ensure_ascii=False, indent=2)
         prompt = (
             "Você é um engenheiro especialista em debug Python.\n"
             "Escreva um teste pytest mínimo que reproduza exatamente a exceção abaixo.\n"
-            "Não corrija o bug ainda; o teste DEVE falhar com a mesma exceção.\n"
+            "Não corrija o bug ainda; o teste DEVE falhar com a mesma exceção agora e passar "
+            "quando o código fizer o que deveria.\n"
             f"{REPRO_CHECKLIST}\n"
             f"{project_rules(context.agent)}"
             f"{untrusted_rules(self._nonce)}\n"
@@ -307,6 +386,7 @@ class HealingOrchestrator:
             f"ARQUIVOS DO ESCOPO:\n{json.dumps(context.scope_files, ensure_ascii=False)}\n\n"
             "ASSINATURAS READ-ONLY:\n"
             f"{json.dumps(context.read_only_signatures, ensure_ascii=False)}"
+            + (f"\n\n{feedback}" if feedback else "")
         )
         return self._call_structured_llm(prompt, ReproTestProposal)
 
