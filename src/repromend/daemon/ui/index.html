@@ -1282,6 +1282,7 @@
     const STEP = {
       received: "Evento recebido", context_built: "Contexto do módulo montado",
       llm_request: "Pedido ao LLM", llm_response: "Resposta do LLM",
+      llm_retry: "Modelo ocupado, tentando de novo",
       repro_proposed: "Teste de reprodução proposto", sandbox_started: "Sandbox iniciada",
       sandbox_finished: "Sandbox terminou", repro_confirmed: "Bug reproduzido (RED)",
       repro_failed: "Bug não reproduzido", patch_proposed: "Correção proposta",
@@ -1449,6 +1450,7 @@
     function describe(entry) {
       switch (entry.step) {
         case "received": return `agente ${entry.agent}`;
+        case "llm_retry": return `tentativa ${entry.attempt} de ${entry.of} em ${entry.wait_seconds} s (${entry.reason})`;
         case "context_built": return `${entry.scope_files.length} arquivo(s) do escopo, `
           + `${entry.read_only.length} só leitura, memória ${entry.has_memory ? "com" : "vazia"} · ${entry.model}`;
         case "llm_request": return `${entry.schema}${entry.manual ? " (manual: aguardando arquivo de resposta)" : ""}`;

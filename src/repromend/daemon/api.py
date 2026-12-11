@@ -45,6 +45,8 @@ REPO_PATH = Path(os.getenv("REPROMEND_REPO_PATH", "/workspace/repo")).resolve()
 SCOPE_FILE = Path(os.getenv("REPROMEND_SCOPE_FILE", str(REPO_PATH / "agent-scope.yaml")))
 STATE_DIR = Path(os.getenv("REPROMEND_STATE_DIR", ".repromend"))
 LLM_TIMEOUT_SECONDS = float(os.getenv("REPROMEND_LLM_TIMEOUT_SECONDS", "300"))
+LLM_RETRIES = int(os.getenv("REPROMEND_LLM_RETRIES", "3"))
+LLM_RETRY_WAIT_SECONDS = float(os.getenv("REPROMEND_LLM_RETRY_WAIT_SECONDS", "10"))
 
 _TOKEN_PROBLEM = token_problem(configured_token())
 if _TOKEN_PROBLEM:
@@ -265,6 +267,8 @@ def _heal(event: ErrorEvent, progress: Any) -> None:
         progress=progress,
         llm_timeout_seconds=LLM_TIMEOUT_SECONDS,
         api_key=settings.get("llm_api_key"),
+        llm_retries=LLM_RETRIES,
+        llm_retry_wait_seconds=LLM_RETRY_WAIT_SECONDS,
     )
 
     outcome = orchestrator.heal(event=event, sandbox_cfg=config.sandbox, context=context)

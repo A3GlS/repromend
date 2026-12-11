@@ -103,3 +103,78 @@ def test_api_base_is_passed_to_litellm(monkeypatch: pytest.MonkeyPatch) -> None:
     assert captured["model"] == "ollama_chat/qwen"
     # Modelos que não aceitam temperature (ex.: gemini-3.8-flash) não podem derrubar o ciclo.
     assert captured["drop_params"] is True
+
+
+def _retry_orchestrator(monkeypatch: pytest.MonkeyPatch, failures: list[Exception]):
+    """Orquestrador cujo modelo falha com `failures` antes de responder.
+
+    Devolve o orquestrador, as chamadas, as esperas e os passos reportados.
+    """
+
+    class _Message:
+        content = json.dumps(VALID)
+
+    class _Choice:
+        message = _Message()
+
+    class _Response:
+        choices = [_Choice()]
+
+    calls: list[int] = []
+
+    def fake_completion(**kwargs: Any) -> _Response:
+        calls.append(1)
+        if failures:
+            raise failures.pop(0)
+        return _Response()
+
+    monkeypatch.setattr(loop.litellm, "completion", fake_completion)
+    steps: list[tuple[str, dict[str, Any]]] = []
+    orchestrator = HealingOrchestrator(
+        model="gemini/gemini-3.8-flash",
+        runner=None,  # type: ignore[arg-type]
+        state_dir=Path("."),
+        progress=lambda step, data: steps.append((step, data)),
+        llm_retries=3,
+        llm_retry_wait_seconds=10,
+    )
+    waits: list[float] = []
+    orchestrator._sleep = waits.append
+    return orchestrator, calls, waits, steps
+
+
+def _busy() -> Exception:
+    return loop.litellm.ServiceUnavailableError("high demand", "gemini", "gemini-3.8-flash")
+
+
+def test_busy_model_is_retried_with_growing_waits(monkeypatch: pytest.MonkeyPatch) -> None:
+    orchestrator, calls, waits, steps = _retry_orchestrator(monkeypatch, [_busy(), _busy()])
+
+    orchestrator._call_structured_llm("P", ReproTestProposal)
+
+    assert len(calls) == 3
+    assert waits == [10, 30]
+    retries = [data for step, data in steps if step == "llm_retry"]
+    assert [r["attempt"] for r in retries] == [1, 2]
+    assert retries[0]["reason"] == "ServiceUnavailableError"
+
+
+def test_gives_up_after_the_last_retry(monkeypatch: pytest.MonkeyPatch) -> None:
+    orchestrator, calls, waits, _ = _retry_orchestrator(monkeypatch, [_busy() for _ in range(5)])
+
+    with pytest.raises(loop.litellm.ServiceUnavailableError):
+        orchestrator._call_structured_llm("P", ReproTestProposal)
+
+    assert len(calls) == 4
+    assert waits == [10, 30, 90]
+
+
+def test_other_errors_are_not_retried(monkeypatch: pytest.MonkeyPatch) -> None:
+    bad_key = loop.litellm.AuthenticationError("invalid key", "gemini", "gemini-3.8-flash")
+    orchestrator, calls, waits, _ = _retry_orchestrator(monkeypatch, [bad_key])
+
+    with pytest.raises(loop.litellm.AuthenticationError):
+        orchestrator._call_structured_llm("P", ReproTestProposal)
+
+    assert len(calls) == 1
+    assert waits == []

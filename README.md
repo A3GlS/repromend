@@ -93,6 +93,8 @@ O ReproMend fala com o modelo pelo [LiteLLM](https://docs.litellm.ai/docs/provid
 
 Modelos pequenos costumam errar o formato das respostas estruturadas; prefira um modelo forte em código.
 
+Se o provedor responder que está sobrecarregado (503), com limite por minuto (429) ou com falha interna (500), o daemon espera e tenta de novo: 10 s, 30 s e 90 s (`REPROMEND_LLM_RETRIES`, `REPROMEND_LLM_RETRY_WAIT_SECONDS`). Cada nova tentativa aparece na linha do tempo do incidente.
+
 ### 3. Suba o daemon e abra o painel
 
 ```powershell

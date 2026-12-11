@@ -5,6 +5,7 @@ import ast
 import json
 import re
 import shlex
+import time
 from collections.abc import Callable
 from fnmatch import fnmatch
 from pathlib import Path, PurePosixPath, PureWindowsPath
@@ -112,6 +113,16 @@ class HealingOutcome(BaseModel):
     injection_hints: list[str] = Field(default_factory=list)
 
 
+# Erros passageiros do provedor (sobrecarga, limite por minuto, falha interna): vale esperar
+# e tentar de novo em vez de perder o ciclo inteiro na primeira resposta.
+TRANSIENT_LLM_ERRORS: tuple[type[Exception], ...] = (
+    litellm.ServiceUnavailableError,
+    litellm.RateLimitError,
+    litellm.InternalServerError,
+)
+MAX_RETRY_WAIT_SECONDS = 120
+
+
 class HealingOrchestrator:
     def __init__(
         self,
@@ -123,6 +134,8 @@ class HealingOrchestrator:
         progress: ProgressCallback | None = None,
         llm_timeout_seconds: float = 300,
         api_key: str | None = None,
+        llm_retries: int = 3,
+        llm_retry_wait_seconds: float = 10,
     ) -> None:
         """`api_base` aponta o LiteLLM para outro servidor (ex.: Ollama em outra máquina,
         `http://192.168.0.10:11434`). Com `model` em `manual/...`, ninguém é chamado: os
@@ -136,6 +149,10 @@ class HealingOrchestrator:
         self.llm_timeout_seconds = llm_timeout_seconds
         # Sem chave aqui, o LiteLLM usa a variável do provedor (ANTHROPIC_API_KEY etc.).
         self.api_key = api_key
+        # 503/429/500 do provedor: até `llm_retries` novas tentativas, esperando 10 s, 30 s, 90 s...
+        self.llm_retries = max(0, llm_retries)
+        self.llm_retry_wait_seconds = max(0.0, llm_retry_wait_seconds)
+        self._sleep = time.sleep
         self._manual_exchange: ManualLLMExchange | None = None
         self._progress = progress
         self._nonce = new_nonce()
@@ -333,20 +350,37 @@ class HealingOrchestrator:
         extra: dict[str, str] = {"api_base": self.api_base} if self.api_base else {}
         if self.api_key:
             extra["api_key"] = self.api_key
-        response = litellm.completion(
-            model=self.model,
-            temperature=0.1,
-            messages=[
-                {"role": "system", "content": SYSTEM_PROMPT},
-                {"role": "user", "content": prompt},
-            ],
-            response_format=schema,
-            timeout=self.llm_timeout_seconds,
-            # Alguns modelos (ex.: gemini-3.8-flash) recusam `temperature`; o LiteLLM tira o
-            # parâmetro que o provedor não aceita em vez de falhar o ciclo inteiro.
-            drop_params=True,
-            **extra,
-        )
+        attempt = 0
+        while True:
+            try:
+                response = litellm.completion(
+                    model=self.model,
+                    temperature=0.1,
+                    messages=[
+                        {"role": "system", "content": SYSTEM_PROMPT},
+                        {"role": "user", "content": prompt},
+                    ],
+                    response_format=schema,
+                    timeout=self.llm_timeout_seconds,
+                    # Alguns modelos (ex.: gemini-3.8-flash) recusam `temperature`; o LiteLLM tira
+                    # o parâmetro que o provedor não aceita em vez de falhar o ciclo inteiro.
+                    drop_params=True,
+                    **extra,
+                )
+                break
+            except TRANSIENT_LLM_ERRORS as exc:
+                if attempt >= self.llm_retries:
+                    raise
+                wait = min(self.llm_retry_wait_seconds * 3**attempt, MAX_RETRY_WAIT_SECONDS)
+                attempt += 1
+                self._report(
+                    "llm_retry",
+                    attempt=attempt,
+                    of=self.llm_retries,
+                    wait_seconds=wait,
+                    reason=type(exc).__name__,
+                )
+                self._sleep(wait)
         raw_content = response.choices[0].message.content
         return schema.model_validate_json(raw_content)
 
