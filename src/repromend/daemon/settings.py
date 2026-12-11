@@ -26,7 +26,9 @@ Source = Literal["painel", "ambiente", "padrão"]
 _URL = re.compile(r"https?://[^\s]+", re.IGNORECASE)
 _REPO = re.compile(r"[A-Za-z0-9_.-]{1,100}/[A-Za-z0-9_.-]{1,100}")
 _REF = re.compile(r"[A-Za-z0-9][A-Za-z0-9._/-]{0,199}")
-_MODEL = re.compile(r"[A-Za-z0-9][A-Za-z0-9._:/@-]{0,199}")
+# Formato do LiteLLM: provedor/modelo (ex.: gemini/gemini-3.5-flash).
+# Sem o provedor, a chamada falha.
+_MODEL = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]*/[A-Za-z0-9][A-Za-z0-9._:/@-]*")
 MAX_SECRET_CHARS = 500
 
 
@@ -117,8 +119,11 @@ def _validate(field: Field, value: str) -> str:
         raise ValueError(f"{field.label}: use o formato dono/nome")
     if field.kind == "ref" and (not _REF.fullmatch(value) or ".." in value):
         raise ValueError(f"{field.label}: nome de branch inválido")
-    if field.kind == "model" and not _MODEL.fullmatch(value):
-        raise ValueError(f"{field.label}: nome de modelo inválido")
+    if field.kind == "model" and (len(value) > 200 or not _MODEL.fullmatch(value)):
+        raise ValueError(
+            f"{field.label}: use provedor/modelo, por exemplo gemini/gemini-3.5-flash "
+            "ou anthropic/claude-sonnet-5-5"
+        )
     if field.kind == "bool":
         if value.lower() not in ("true", "false"):
             raise ValueError(f"{field.label}: use true ou false")

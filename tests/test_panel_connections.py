@@ -222,3 +222,12 @@ def test_sdk_install_command_points_to_the_source_folder(client: TestClient) -> 
     root = Path(api.__file__).resolve().parents[3]
     assert command == f'pip install "{root}[sdk]"'
     assert (root / "pyproject.toml").is_file()
+
+
+def test_model_needs_provider_prefix(store: SettingsStore) -> None:
+    with pytest.raises(ValueError, match="provedor/modelo"):
+        store.update({"llm_model": "gemini"})
+    with pytest.raises(ValueError, match="provedor/modelo"):
+        store.update({"llm_model": "/gemini-3.5-flash"})
+    store.update({"llm_model": "gemini/gemini-3.5-flash"})
+    assert store.get("llm_model") == "gemini/gemini-3.5-flash"
