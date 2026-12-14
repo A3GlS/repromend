@@ -1804,6 +1804,108 @@
 
     #list {
       padding: 6px 0;
+      border-right: 0;
+      background: none;
+      flex: 1;
+      min-height: 0;
+    }
+
+    .list-col {
+      display: flex;
+      flex-direction: column;
+      min-height: 0;
+      border-right: 1px solid var(--line);
+      background: var(--panel);
+    }
+
+    #filters {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+      padding: 12px 12px 8px;
+      border-bottom: 1px solid var(--line);
+    }
+
+    .chip {
+      font: 500 12px var(--rm-font-sans);
+      color: var(--muted);
+      background: var(--rm-bg-surface-2);
+      border: 0;
+      border-radius: 999px;
+      padding: 4px 10px;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+    }
+
+    .chip:hover {
+      color: var(--ink);
+    }
+
+    .chip[aria-pressed="true"] {
+      background: var(--ink);
+      color: var(--bg);
+    }
+
+    .chip .n {
+      font-family: var(--rm-font-mono);
+      font-size: 11px;
+      opacity: .75;
+    }
+
+    .chip.scope {
+      background: var(--rm-bg-surface-3);
+      color: var(--ink);
+    }
+
+    .pager {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      margin-top: 12px;
+      font-size: 12px;
+      color: var(--muted);
+    }
+
+    .pager button {
+      font: 500 12px var(--rm-font-sans);
+      color: var(--ink);
+      background: var(--rm-bg-surface-2);
+      border: 1px solid var(--line);
+      border-radius: var(--rm-radius-sm);
+      padding: 4px 10px;
+      cursor: pointer;
+    }
+
+    .pager button:disabled {
+      opacity: .4;
+      cursor: default;
+    }
+
+    .pager .live-note {
+      margin-left: auto;
+    }
+
+    .kpi.link {
+      cursor: pointer;
+      transition: background .15s;
+    }
+
+    .kpi.link:hover,
+    .kpi.link:focus-visible {
+      background: var(--rm-bg-surface-2);
+      outline: none;
+    }
+
+    .kpi .go {
+      font-size: 12px;
+      color: var(--muted);
+      margin-left: auto;
+    }
+
+    .chart .hit.link {
+      cursor: pointer;
     }
 
     .step {
@@ -2012,9 +2114,12 @@
     <div class="chart-tip" id="chart-tip" role="tooltip" hidden></div>
     <section id="connections" class="hide" role="tabpanel" aria-labelledby="tab-connections"></section>
     <main id="incidents" class="hide" role="tabpanel" aria-labelledby="tab-incidents">
-      <nav id="list" aria-label="Incidentes">
-        <div class="empty">Carregando…</div>
-      </nav>
+      <div class="list-col">
+        <div id="filters" role="group" aria-label="Filtrar incidentes"></div>
+        <nav id="list" aria-label="Incidentes">
+          <div class="empty">Carregando…</div>
+        </nav>
+      </div>
       <section id="detail">
         <div class="placeholder">Escolha um incidente à esquerda.</div>
       </section>
@@ -2155,21 +2260,69 @@
       } catch (_) { /* o indicador de conexão já mostra */ }
     }
 
+    // Filtro da lista de incidentes. `outcome` vem dos chips; `agent` e `day` chegam por
+    // clique no dashboard e aparecem como chip removível.
+    const listFilter = { outcome: "all", agent: null, day: null };
+    const FILTER_CHIPS = [
+      { key: "all", label: "Todos" },
+      { key: "failed", label: "Precisam de você" },
+      { key: "pending", label: "Em andamento" },
+      { key: "fixed", label: "Corrigidos" },
+      { key: "external", label: "Externos" },
+    ];
+
+    function openIncidents(filter = {}) {
+      Object.assign(listFilter, { outcome: "all", agent: null, day: null }, filter);
+      selected = null;
+      openKeys.clear();
+      showView("incidents");
+    }
+
+    function matchesFilter(inc) {
+      if (listFilter.outcome !== "all" && outcomeOf(inc.status) !== listFilter.outcome) return false;
+      if (listFilter.agent && (inc.agent || "sem agente") !== listFilter.agent) return false;
+      if (listFilter.day && !(inc.timestamp && dayKey(new Date(inc.timestamp)) === listFilter.day.key)) return false;
+      return true;
+    }
+
+    function renderFilters(incidents) {
+      const count = (key) => incidents.filter((inc) => key === "all" || outcomeOf(inc.status) === key).length;
+      const chips = FILTER_CHIPS.map((chip) => el("button", {
+        type: "button", class: "chip", "aria-pressed": String(listFilter.outcome === chip.key),
+        onclick: () => { listFilter.outcome = chip.key; selected = null; loadList().then(loadDetail); },
+      }, chip.label, el("span", { class: "n" }, count(chip.key))));
+      const scoped = [];
+      if (listFilter.agent) scoped.push(["agente", listFilter.agent, "agent"]);
+      if (listFilter.day) scoped.push(["dia", listFilter.day.label, "day"]);
+      for (const [kind, value, key] of scoped) {
+        chips.push(el("button", {
+          type: "button", class: "chip scope", title: "tirar este filtro",
+          onclick: () => { listFilter[key] = null; selected = null; loadList().then(loadDetail); },
+        }, `${kind}: ${value}`, el("span", { "aria-hidden": "true" }, "×")));
+      }
+      document.getElementById("filters").replaceChildren(...chips);
+    }
+
     async function loadList() {
       const live = document.getElementById("live");
       try {
-        const { incidents } = await getJson("/api/incidents");
+        const all = (await getJson("/api/incidents?limit=200")).incidents;
+        renderFilters(all);
+        const incidents = all.filter(matchesFilter);
         live.classList.remove("off");
         const list = document.getElementById("list");
         if (!incidents.length) {
           selected = null;
-          list.replaceChildren(el("div", { class: "empty" },
-            "Nenhum incidente ainda. Assim que a aplicação lançar um erro não tratado, ele aparece aqui."));
+          list.replaceChildren(el("div", { class: "empty" }, all.length
+            ? "Nenhum incidente com este filtro."
+            : "Nenhum incidente ainda. Assim que a aplicação lançar um erro não tratado, ele aparece aqui."));
           document.getElementById("detail").replaceChildren(el("div", { class: "placeholder" },
             "Nada para mostrar ainda."));
           return;
         }
-        if (!selected) selected = incidents[0].event_id;
+        if (!selected || !incidents.some((inc) => inc.event_id === selected)) {
+          selected = incidents[0].event_id;
+        }
         list.replaceChildren(...incidents.map((inc) => el("div", {
           class: `item${inc.event_id === selected ? " selected" : ""}`,
           onclick: () => { selected = inc.event_id; openKeys.clear(); refresh(); },
@@ -2393,7 +2546,7 @@
         await loadList();
         await loadDetail();
       } else if (view === "home") {
-        renderActivity();
+        await loadActivity();
         await loadDashboard();
       } else {
         refreshSdkLive();
@@ -2598,8 +2751,11 @@
             nodes.push(svg("text", { x: cx, y: height - 6, "text-anchor": "middle" }, d.label));
           }
           nodes.push(svg("rect", {
-            class: "hit", x: left + band * i, y: top, width: band, height: plotH, rx: 4, tabindex: 0,
-            "aria-label": `${d.long}: ${d.total} incidente(s)`,
+            class: `hit${d.total ? " link" : ""}`, x: left + band * i, y: top, width: band, height: plotH, rx: 4,
+            tabindex: 0, role: d.total ? "link" : null,
+            "aria-label": `${d.long}: ${d.total} incidente(s)${d.total ? ", abrir" : ""}`,
+            onclick: d.total ? () => { hideTip(); openIncidents({ day: { key: d.key, label: d.label } }); } : null,
+            onkeydown: d.total ? (ev) => { if (ev.key === "Enter") ev.currentTarget.dispatchEvent(new Event("click")); } : null,
             onmouseenter: (ev) => showTip(ev, d.long, d.counts), onmouseleave: hideTip,
             onfocus: (ev) => showTip(ev, d.long, d.counts), onblur: hideTip,
           }));
@@ -2641,8 +2797,10 @@
           });
           nodes.push(svg("text", { x: x + 6, y: y0 + 27 }, fmt(a.total)));
           nodes.push(svg("rect", {
-            class: "hit", x: 0, y: y0, width: w, height: rowH - 2, rx: 4, tabindex: 0,
-            "aria-label": `${a.name}: ${a.total} incidente(s)`,
+            class: "hit link", x: 0, y: y0, width: w, height: rowH - 2, rx: 4, tabindex: 0, role: "link",
+            "aria-label": `${a.name}: ${a.total} incidente(s), abrir`,
+            onclick: () => { hideTip(); openIncidents({ agent: a.name }); },
+            onkeydown: (ev) => { if (ev.key === "Enter") ev.currentTarget.dispatchEvent(new Event("click")); },
             onmouseenter: (ev) => showTip(ev, a.name, a.counts), onmouseleave: hideTip,
             onfocus: (ev) => showTip(ev, a.name, a.counts), onblur: hideTip,
           }));
@@ -2663,6 +2821,7 @@
       for (let i = 0; i < days; i++) {
         const d = new Date(start.getFullYear(), start.getMonth(), start.getDate() + i);
         byDay.set(dayKey(d), {
+          key: dayKey(d),
           label: d.toLocaleDateString("pt-BR", { day: "2-digit", month: "2-digit" }),
           long: d.toLocaleDateString("pt-BR", { weekday: "short", day: "2-digit", month: "2-digit" }),
           counts: {}, total: 0,
@@ -2710,9 +2869,14 @@
       return `${Math.floor(minutes / 60)} h ${Math.round(minutes % 60)} min`;
     }
 
-    function kpi(label, value, sub, key, hero) {
-      return el("div", { class: `kpi${hero ? " hero" : ""}` },
-        el("div", { class: "label" }, key ? el("span", { class: `key ${key}`, "aria-hidden": "true" }) : null, label),
+    function kpi(label, value, sub, key, hero, onclick) {
+      return el("div", {
+        class: `kpi${hero ? " hero" : ""}${onclick ? " link" : ""}`, onclick,
+        role: onclick ? "link" : null, tabindex: onclick ? "0" : null,
+        onkeydown: onclick ? (ev) => { if (ev.key === "Enter") onclick(); } : null,
+      },
+        el("div", { class: "label" }, key ? el("span", { class: `key ${key}`, "aria-hidden": "true" }) : null, label,
+          onclick ? el("span", { class: "go", "aria-hidden": "true" }, "abrir ›") : null),
         el("div", { class: "value" }, value), el("div", { class: "sub" }, sub));
     }
 
@@ -2726,10 +2890,13 @@
       const cards = [
         kpi("Taxa de correção", rate === null ? "—" : `${rate}%`,
           finished ? `${c("fixed")} de ${finished} que terminaram (sem contar externos)` : "nenhum ciclo terminou no período",
-          null, true),
-        kpi("Incidentes", fmt(sum.total), `nos últimos ${dashDays} dias · ${c("external")} externo(s)`),
-        kpi("Precisam de você", fmt(c("failed")), "sem correção: veja em Incidentes", "failed"),
-        kpi("Tempo até corrigir", duration(sum.median), "mediana, do erro ao fim do ciclo", "fixed"),
+          null, true, () => openIncidents({ outcome: "fixed" })),
+        kpi("Incidentes", fmt(sum.total), `nos últimos ${dashDays} dias · ${c("external")} externo(s)`,
+          null, false, () => openIncidents()),
+        kpi("Precisam de você", fmt(c("failed")), "sem correção: abra para rodar de novo ou corrigir", "failed",
+          false, () => openIncidents({ outcome: "failed" })),
+        kpi("Tempo até corrigir", duration(sum.median), "mediana, do erro ao fim do ciclo", "fixed",
+          false, () => openIncidents({ outcome: "fixed" })),
       ];
       if (!sum.total) {
         box.replaceChildren(...cards, el("div", { class: "card chart-card wide dash-empty" },
@@ -2739,13 +2906,13 @@
       const present = new Set(OUTCOMES.map((o) => o.key).filter((k) => c(k)));
       cards.push(el("div", { class: "card chart-card" },
         el("h3", {}, "Incidentes por dia"),
-        el("div", { class: "subtitle" }, "pelo resultado do ciclo, no dia em que o erro aconteceu"),
+        el("div", { class: "subtitle" }, "pelo resultado do ciclo, no dia em que o erro aconteceu · clique num dia para ver os incidentes"),
         legend(present), dailyChart(sum.days),
         tableView(["Dia", ...OUTCOMES.map((o) => o.label), "Total"],
           sum.days.filter((d) => d.total).map((d) => [d.long, ...OUTCOMES.map((o) => d.counts[o.key] || 0), d.total]))));
       cards.push(el("div", { class: "card chart-card side" },
         el("h3", {}, "Por agente"),
-        el("div", { class: "subtitle" }, "quem cuidou de cada incidente"),
+        el("div", { class: "subtitle" }, "quem cuidou de cada incidente · clique para filtrar"),
         legend(present), agentChart(sum.agents),
         tableView(["Agente", ...OUTCOMES.map((o) => o.label), "Total"],
           sum.agents.map((a) => [a.name, ...OUTCOMES.map((o) => a.counts[o.key] || 0), a.total]))));
@@ -2790,10 +2957,43 @@
       resizeTimer = setTimeout(() => { if (view === "home") renderDashboard(); }, 150);
     });
 
+    // Atividade ao vivo em páginas. Só a primeira página se atualiza sozinha: quem está
+    // lendo uma página antiga não vê a lista andar embaixo dele.
+    const ACTIVITY_PER_PAGE = 15;
+    const ACTIVITY_REFRESH_MS = 4_000;
+    let activityPage = 1;
+    let activity = null;
+    let activityLoadedAt = 0;
+
+    async function loadActivity(force = false) {
+      if (!force && (activityPage !== 1 || Date.now() - activityLoadedAt < ACTIVITY_REFRESH_MS)) {
+        renderActivity();
+        return;
+      }
+      try {
+        activity = await getJson(`/api/activity?page=${activityPage}&per_page=${ACTIVITY_PER_PAGE}`);
+        activityPage = activity.page;
+        activityLoadedAt = Date.now();
+      } catch (_) { /* o indicador de conexão já mostra */ }
+      renderActivity();
+    }
+
+    function goActivity(page) {
+      activityPage = page;
+      loadActivity(true);
+    }
+
     function renderActivity() {
       const container = document.getElementById("activity");
-      const entries = lastStatus ? lastStatus.activity : [];
+      const entries = activity ? activity.entries : [];
       const running = lastStatus && lastStatus.jobs.running > 0;
+      const pager = activity && activity.pages > 1 ? el("div", { class: "pager" },
+        el("button", { type: "button", disabled: activityPage <= 1, onclick: () => goActivity(activityPage - 1) }, "‹ Mais recentes"),
+        el("span", {}, `página ${activityPage} de ${activity.pages}`),
+        el("button", { type: "button", disabled: activityPage >= activity.pages, onclick: () => goActivity(activityPage + 1) }, "Mais antigos ›"),
+        activityPage > 1
+          ? el("button", { type: "button", class: "live-note", onclick: () => goActivity(1) }, "Voltar ao ao vivo")
+          : el("span", { class: "live-note" }, `${fmt(activity.total)} passos · atualiza sozinho`)) : null;
       container.replaceChildren(el("h2", {},
         running ? el("span", { class: "pulse", "aria-hidden": "true" }) : null, "Atividade ao vivo"),
         entries.length ? el("ul", { class: "feed" }, entries.map((e) => el("li", {},
@@ -2801,7 +3001,8 @@
           el("b", { class: e.step === "error" || (e.step || "").endsWith("failed") ? "bad" : "" }, STEP[e.step] || e.step),
           el("a", { href: "#", onclick: (ev) => { ev.preventDefault(); selected = e.event_id; openKeys.clear(); showView("incidents"); } },
             `${e.exception_type} · ${e.event_id}`))))
-          : el("div", { class: "info" }, "Nada ainda. Quando a aplicação mandar um erro, cada passo do agente aparece aqui."));
+          : el("div", { class: "info" }, "Nada ainda. Quando a aplicação mandar um erro, cada passo do agente aparece aqui."),
+        pager);
     }
 
     // ---------- Abas ----------

@@ -239,3 +239,22 @@ def test_replay_needs_the_panel_header_and_a_known_incident(
     assert client.post("/api/incidents/evt1/replay").status_code == 403
     assert client.post("/api/incidents/nope/replay", headers=PANEL).status_code == 404
     assert started == []
+
+
+def test_activity_is_paginated_newest_first(client: TestClient) -> None:
+    store: EventStore = api.event_store
+    for i in range(3):
+        store.save_event(_event(f"evt{i}"))
+        for step in ("received", "context_built", "llm_request"):
+            store.append_progress(f"evt{i}", step, {"agent": "estoque-guardian"})
+
+    first = client.get("/api/activity?per_page=4").json()
+    last = client.get("/api/activity?per_page=4&page=3").json()
+
+    assert (first["total"], first["pages"], first["page"]) == (9, 3, 1)
+    assert len(first["entries"]) == 4 and len(last["entries"]) == 1
+    stamps = [e["at"] for e in first["entries"]]
+    assert stamps == sorted(stamps, reverse=True)
+    # Página além do fim cai na última; tamanho fora do limite é cortado.
+    assert client.get("/api/activity?per_page=4&page=99").json()["page"] == 3
+    assert client.get("/api/activity?per_page=5000").json()["per_page"] == 100

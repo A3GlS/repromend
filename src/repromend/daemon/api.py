@@ -482,6 +482,42 @@ def _recent_activity(limit: int = 25) -> list[dict[str, Any]]:
     return entries[:limit]
 
 
+# Quantos incidentes recentes entram na atividade paginada: cada um é um arquivo de
+# linha do tempo lido a cada página pedida.
+ACTIVITY_INCIDENTS = 200
+MAX_ACTIVITY_PER_PAGE = 100
+
+
+@app.get("/api/activity", dependencies=PROTECTED)
+def api_activity(page: int = 1, per_page: int = 15) -> dict[str, Any]:
+    """Passos de todos os incidentes recentes, do mais novo ao mais antigo, em páginas."""
+    page = max(1, page)
+    per_page = min(max(1, per_page), MAX_ACTIVITY_PER_PAGE)
+    entries: list[dict[str, Any]] = []
+    for incident in event_store.list_incidents(limit=ACTIVITY_INCIDENTS):
+        for entry in event_store.read_progress(incident["event_id"]):
+            entries.append(
+                {
+                    "at": entry.get("at"),
+                    "step": entry.get("step"),
+                    "event_id": incident["event_id"],
+                    "exception_type": incident.get("exception_type"),
+                }
+            )
+    entries.sort(key=lambda e: e.get("at") or "", reverse=True)
+    total = len(entries)
+    pages = max(1, -(-total // per_page))
+    page = min(page, pages)
+    start = (page - 1) * per_page
+    return {
+        "entries": entries[start : start + per_page],
+        "total": total,
+        "page": page,
+        "pages": pages,
+        "per_page": per_page,
+    }
+
+
 def _last_event() -> tuple[float | None, int]:
     """Momento do último evento recebido e quantos chegaram nas últimas 24 h."""
     cutoff = time.time() - 86400
