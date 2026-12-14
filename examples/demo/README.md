@@ -17,7 +17,7 @@ tests/
 
 ## Rodando (PowerShell, a partir da raiz do ReproMend)
 
-Pré-requisitos: Docker rodando e o ReproMend instalado (`pip install -e ".[sdk,daemon,dev]"`).
+Pré-requisitos: Docker rodando e o ReproMend instalado e com o `.venv` ativo (passo 1 de "Começando" no [README principal](../../README.md)). Cada terminal novo precisa do `.\.venv\Scripts\Activate.ps1` rodado na raiz do ReproMend.
 
 **1. Crie o repositório da demo** (o ReproMend clona o repositório no commit do incidente, então a demo precisa ser um repositório git próprio):
 
@@ -37,23 +37,25 @@ $env:REPROMEND_PR_DRY_RUN = "true"
 repromend serve
 ```
 
-**3. Suba a API da demo** (noutro terminal), com o SDK ligado:
+**3. Suba a API da demo** (noutro terminal, aberto na raiz do ReproMend), com o SDK ligado:
 
 ```powershell
+.\.venv\Scripts\Activate.ps1
 cd $env:TEMP\repromend-demo
 $env:REPROMEND_ENABLED = "true"
+$env:REPROMEND_DAEMON_URL = "http://127.0.0.1:8787/events"
 $env:REPROMEND_COMMIT_SHA = git rev-parse HEAD
 python -m uvicorn app.main:app --port 8010
 ```
 
-**4. Dispare o bug:**
+**4. Dispare o bug** (num terceiro terminal):
 
 ```powershell
 Invoke-RestMethod -Method Post http://127.0.0.1:8010/products -ContentType application/json -Body '{"sku":"LINHA-ROSA","name":"Linha rosa","stock":80}'
 Invoke-RestMethod http://127.0.0.1:8010/products/LINHA-ROSA/coverage   # 500
 ```
 
-**5. Acompanhe em http://127.0.0.1:8787/ui.** O incidente aparece, o agente monta o contexto do módulo e pede ao modelo um teste que reproduza o erro (RED), depois a correção, que só passa se lint, reprodução, unit e contrato ficarem verdes (GREEN). No fim, o rascunho do PR fica em `.repromend\pr_drafts\` e o invariante aprendido em `.repromend\memory\inventory-guardian.md`.
+**5. Acompanhe em http://127.0.0.1:8787/ui.** O incidente aparece, o agente monta o contexto do módulo e pede ao modelo um teste que reproduza o erro (RED), depois a correção, que só passa se lint, reprodução, unit e contrato ficarem verdes (GREEN). No modo manual, o ciclo para à espera das respostas: siga "No modo manual", abaixo. No fim, o rascunho do PR fica em `$env:TEMP\repromend-demo\.repromend\pr_drafts\` e o invariante aprendido em `$env:TEMP\repromend-demo\.repromend\memory\inventory-guardian.md`.
 
 **6. Dispare uma falha de terceiros:**
 
@@ -67,7 +69,7 @@ Para receber os avisos, defina `REPROMEND_ALERT_WEBHOOK_URL` (e, se quiser, `REP
 
 ### No modo manual
 
-Cada pedido ao modelo vira um arquivo `NN-<Schema>.prompt.md` em `.repromend\llm\<id do evento>\`, e o daemon espera o `NN-<Schema>.response.json` ao lado. Você pode responder à mão, colar a pergunta num chat, ou usar as respostas prontas desta pasta, que resolvem o bug:
+Cada pedido ao modelo vira um arquivo `NN-<Schema>.prompt.md` em `$env:TEMP\repromend-demo\.repromend\llm\<id do evento>\` (o terminal do daemon mostra o caminho), e o daemon espera o `NN-<Schema>.response.json` ao lado. Você pode responder à mão, colar a pergunta num chat, ou usar as respostas prontas desta pasta, que resolvem o bug. Rode a partir da raiz do ReproMend:
 
 ```powershell
 $llm = Get-ChildItem "$env:TEMP\repromend-demo\.repromend\llm" | Select-Object -First 1

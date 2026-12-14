@@ -41,6 +41,8 @@ repromend/
 │   ├── VISION_AND_MARKET.md               # Visão completa e comparativo de mercado
 │   ├── ARCHITECTURE.md                    # Arquitetura técnica e fluxo ponta a ponta
 │   ├── ERP_BENCHMARK_CASES.md             # Estratégia e 5 cases de benchmark no ERP piloto
+│   ├── LICOES.md                          # Padrões de bug que o agente confere
+│   ├── panel.md                           # Como ligar o daemon e abrir o painel
 │   ├── ROADMAP.md                         # Roadmap Master (Fase Inicial + Índice Posterior)
 │   └── roadmaps/
 │       ├── 01_PROACTIVE_PR_MODE.md        # Etapa 1 (v0.3): Modo Proativo em PRs e Mutation Testing
@@ -50,8 +52,9 @@ repromend/
 │       ├── 05_SEMANTIC_MEMORY_MULTIAGENT.md # Etapa 5 (v0.7): Memória Vetorial e Coordenação Multi-Agente
 │       └── 06_GOVERNANCE_SECURITY_METRICS.md # Etapa 6 (v1.0): Orçamento, Dashboard e Hardening Enterprise
 ├── examples/demo/                         # Demo: API de estoque com bug proposital
-├── examples/erp/                          # Exemplos prontos para plugar no ERP
+├── examples/erp/                          # agent-scope.yaml, Dockerfile e Compose de exemplo para um ERP
 ├── scripts/smoke_test_runner.py           # Smoke test direto do Docker SandboxRunner
+├── scripts/pixel_repromend.py             # Gera a animação do topo deste README
 ├── src/repromend/                         # Código-fonte (schemas, sdk e daemon)
 └── tests/                                 # Suíte de testes unitários
 ```
@@ -64,45 +67,127 @@ A pasta [`examples/demo`](examples/demo) traz uma API de estoque com um bug prop
 
 ## Começando (PowerShell)
 
+Os passos abaixo levam do clone ao primeiro incidente no seu projeto. Os comandos são de PowerShell no Windows. No Linux e no macOS, troque `.\.venv\Scripts\Activate.ps1` por `source .venv/bin/activate` e `$env:NOME = "valor"` por `export NOME="valor"`.
+
+### 0. Pré-requisitos
+
+- Python 3.11 ou mais novo, e Git.
+- Docker rodando (no Windows e no macOS, o Docker Desktop aberto): cada correção é validada num container.
+- Uma aplicação Python ASGI (FastAPI ou Starlette) com testes em `pytest`, num repositório git com pelo menos um commit.
+- Um modelo: uma chave de API (Gemini, Anthropic, OpenAI...), um servidor Ollama em outra máquina ou nenhum, no modo manual.
+
+### 1. Instale
+
 ```powershell
+git clone https://github.com/Boarreto/repromend.git
+cd repromend
 python -m venv .venv
 .\.venv\Scripts\Activate.ps1
 pip install -e ".[sdk,daemon,dev]"
-pytest -q
+repromend --help     # init, validate-config, serve, smoke, replay e alert-test
+pytest -q            # opcional: a suíte não precisa de Docker nem de modelo
 ```
 
-### 1. Declare os agentes
+O pacote ainda não está no PyPI: o comando `repromend` existe só no ambiente em que você o instalou. Ative o `.venv` em cada terminal novo.
+
+O ReproMend lê a configuração das variáveis de ambiente do terminal em que roda. Ele não lê nenhum arquivo `.env`: o [`.env.example`](.env.example) só lista as variáveis e os valores padrão. No PowerShell, `$env:NOME = "valor"` vale até você fechar aquele terminal. Modelo, chave, GitHub e alertas também podem ser salvos no painel (passo 5) e aí não dependem do terminal.
+
+### 2. Declare os agentes
+
+O `agent-scope.yaml` fica na raiz do repositório da sua aplicação. Cada agente cuida de um módulo (`owner_paths`) e diz como testá-lo. Gere o arquivo inicial:
 
 ```powershell
-repromend init                                # gera um agent-scope.yaml inicial
-repromend validate-config --path agent-scope.yaml  # valida o arquivo
-repromend smoke C:\caminho\do\seu-app        # testa sandbox + Postgres sem chamar o modelo
+cd C:\caminho\do\seu-app
+repromend init       # cria agent-scope.yaml na pasta atual (não sobrescreve um que já exista)
 ```
 
-Veja um exemplo completo em [`examples/erp/agent-scope.yaml`](examples/erp/agent-scope.yaml).
+O arquivo gerado é um exemplo com Postgres e Alembic. Ajuste para o seu projeto:
+
+- `sandbox.base_image`: a imagem que você vai montar no passo 3.
+- `sandbox.postgres`: apague o bloco se os testes não usam banco. Com ele, a sandbox sobe um Postgres vazio em memória e passa ao container `DATABASE_URL` (com o driver psycopg), `REPROMEND_PG_URL` e `REPROMEND_PG_HOST`, `_PORT`, `_USER`, `_PASSWORD` e `_DB`.
+- `sandbox.setup_commands`: o que roda antes dos testes, como migrations e seed. Apague `alembic upgrade head` se você não usa Alembic.
+- `sandbox.env`: variáveis extras para a aplicação durante os testes.
+- `agents[].owner_paths`: os arquivos que o agente pode mudar, relativos à raiz do repositório, como `app/estoque/**`.
+- `agents[].read_only_context`: arquivos de que o módulo depende. O modelo vê só as assinaturas públicas deles.
+- `agents[].test_commands`: `unit` (obrigatório), `contract` (opcional) e `repro_dir`, a pasta em que o agente grava o teste de reprodução.
+- `agents[].lint_command`: opcional. O programa precisa estar na imagem da sandbox.
+
+Há um exemplo completo, com Postgres, em [`examples/erp/agent-scope.yaml`](examples/erp/agent-scope.yaml) e um menor, sem banco, em [`examples/demo/agent-scope.yaml`](examples/demo/agent-scope.yaml).
 
 Cada agente aceita `guidance`: regras do projeto que vão para o prompt do teste e do patch (até 30, de até 400 caracteres). Vale pôr ali as regras que já foram quebradas uma vez; [`docs/LICOES.md`](docs/LICOES.md) explica de onde vem o checklist que todo agente já recebe.
 
-### 2. Escolha o modelo
+```powershell
+repromend validate-config    # confere o agent-scope.yaml da pasta atual (outro arquivo: --path)
+```
 
-O ReproMend fala com o modelo pelo [LiteLLM](https://docs.litellm.ai/docs/providers), então serve qualquer provedor que ele suporte. Defina antes de subir o daemon:
+O daemon relê o `agent-scope.yaml` a cada evento, então mudar o arquivo não exige reiniciar nada.
+
+### 3. Monte a imagem da sandbox e teste sem o modelo
+
+A sandbox roda sem internet. Por isso a imagem precisa trazer as dependências da aplicação, o `pytest` e o que mais os comandos usam (como o `ruff`). O código não entra na imagem: a cada ciclo, o ReproMend clona o repositório no commit do incidente e monta o clone em `/workspace`. Um `Dockerfile.sandbox` na raiz da aplicação resolve, como o da demo:
+
+```dockerfile
+FROM python:3.12-slim
+ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 PYTHONPATH=/workspace
+COPY requirements.txt /tmp/requirements.txt
+RUN pip install --no-cache-dir -r /tmp/requirements.txt pytest ruff
+WORKDIR /workspace
+```
+
+```powershell
+docker build -f Dockerfile.sandbox -t seu-app-sandbox:dev .
+```
+
+Ponha o nome da imagem em `sandbox.base_image` e monte de novo quando as dependências mudarem.
+
+Como a sandbox parte de um commit, o que não foi commitado não entra nela: commite o código e os testes antes de seguir. O `agent-scope.yaml`, não: ele é lido da pasta.
+
+```powershell
+repromend smoke .    # setup, lint, unit e contrato na sandbox, sem chamar o modelo
+```
+
+O `smoke` roda no `HEAD` e usa o primeiro agente do arquivo (outro: `--agent-name`). Os testes precisam passar no código como ele está: é sobre essa base que o agente prova o bug (RED) e a correção (GREEN). Se o smoke não fica verde, o ciclo também não vai ficar.
+
+### 4. Escolha o modelo
+
+O ReproMend fala com o modelo pelo [LiteLLM](https://docs.litellm.ai/docs/providers), então serve qualquer provedor que ele suporte. O nome do modelo vai sempre no formato `provedor/modelo`: sem o provedor, a chamada falha e o painel recusa o valor. Sem nada configurado, o padrão é `anthropic/claude-sonnet-5-5`.
 
 | Onde roda o modelo | Variáveis |
 | :--- | :--- |
-| API (Anthropic, OpenAI, Gemini…) | `LLM_MODEL=anthropic/claude-sonnet-5-5` e a chave do provedor (`ANTHROPIC_API_KEY`, …) |
+| API do Gemini (o ciclo foi validado com ele) | `LLM_MODEL=gemini/gemini-3.5-flash` e `GEMINI_API_KEY` |
+| API da Anthropic ou da OpenAI | `LLM_MODEL=anthropic/claude-sonnet-5-5` e `ANTHROPIC_API_KEY`, ou `LLM_MODEL=openai/<modelo>` e `OPENAI_API_KEY` |
+| Outro provedor do LiteLLM | `LLM_MODEL=<provedor>/<modelo>` e a variável de chave que o LiteLLM documenta para ele |
 | Ollama em outra máquina da rede | `LLM_MODEL=ollama_chat/<modelo>` e `LLM_API_BASE=http://<ip>:11434` |
-| Sem modelo (modo manual) | `LLM_MODEL=manual/<nome>`: cada pedido vira um arquivo `.prompt.md` em `.repromend/llm/<evento>/` e o daemon espera o `.response.json` ao lado |
+| Sem modelo (modo manual) | `LLM_MODEL=manual/<nome>`: cada pedido vira um arquivo `.prompt.md` em `<pasta de estado>/llm/<evento>/` e o daemon espera o `.response.json` ao lado |
+
+Por exemplo, no terminal em que você vai subir o daemon:
+
+```powershell
+$env:LLM_MODEL = "gemini/gemini-3.5-flash"
+$env:GEMINI_API_KEY = "<sua chave>"
+```
+
+Ou deixe as variáveis de lado e salve o modelo e a chave no painel, na aba Conexões.
 
 Modelos pequenos costumam errar o formato das respostas estruturadas; prefira um modelo forte em código.
 
-Se o provedor responder que está sobrecarregado (503), com limite por minuto (429) ou com falha interna (500), o daemon espera e tenta de novo: 10 s, 30 s e 90 s (`REPROMEND_LLM_RETRIES`, `REPROMEND_LLM_RETRY_WAIT_SECONDS`). Cada nova tentativa aparece na linha do tempo do incidente.
+Cada chamada ao modelo tem um limite de 300 s (`REPROMEND_LLM_TIMEOUT_SECONDS`). Se o provedor responder que está sobrecarregado (503), com limite por minuto (429) ou com falha interna (500), o daemon espera e tenta de novo: 10 s, 30 s e 90 s (`REPROMEND_LLM_RETRIES`, `REPROMEND_LLM_RETRY_WAIT_SECONDS`). Cada nova tentativa aparece na linha do tempo do incidente.
 
-### 3. Suba o daemon e abra o painel
+### 5. Suba o daemon e abra o painel
+
+Num terminal com o `.venv` do ReproMend ativo e o Docker rodando:
 
 ```powershell
 $env:REPROMEND_REPO_PATH = "C:\caminho\do\seu-app"
-repromend serve                               # 127.0.0.1:8787, painel em http://127.0.0.1:8787/ui
+$env:REPROMEND_STATE_DIR = "$HOME\.repromend\seu-app"
+repromend serve      # 127.0.0.1:8787, painel em http://127.0.0.1:8787/ui
 ```
+
+- `REPROMEND_REPO_PATH` é o repositório da aplicação. Defina sempre: o padrão, `/workspace/repo`, é o caminho de dentro de um container. O daemon lê o `agent-scope.yaml` da raiz dele (outro arquivo: `REPROMEND_SCOPE_FILE`).
+- `REPROMEND_STATE_DIR` é onde ficam incidentes, rascunhos de PR, memória dos agentes e o que você salva no painel. Sem ela, é a pasta `.repromend` dentro da pasta em que você rodou o comando. Use sempre a mesma: o `repromend replay` lê dela, e é por ela que o daemon retoma incidentes depois de reiniciar.
+- `repromend serve --port 9000` troca a porta. Aí a aplicação precisa de `REPROMEND_DAEMON_URL` apontando para ela (passo 6).
+
+Para conferir que o daemon está no ar: `Invoke-RestMethod http://127.0.0.1:8787/health` responde `status: ok`.
 
 Por padrão o daemon escuta só em `127.0.0.1` e, sem token, só atende a própria máquina. Para aceitar eventos de outro host ou container, defina um token (mínimo 16 caracteres) no daemon e na aplicação:
 
@@ -120,11 +205,11 @@ O painel tem duas abas:
 
 No topo fica a faixa de status, sempre visível: daemon no ar, ciclos rodando e na fila, Docker, modelo, PRs, alertas e últimos eventos.
 
-O que você salva em Conexões vale mais que as variáveis de ambiente. Fica em `settings.json`, na pasta de estado (`REPROMEND_STATE_DIR`), fora do repositório e do Git. As chaves nunca voltam para o navegador; o painel mostra só os 4 últimos caracteres.
+O que você salva em Conexões vale mais que as variáveis de ambiente. Fica em `settings.json`, na pasta de estado, fora do repositório e do Git. As chaves nunca voltam para o navegador; o painel mostra só os 4 últimos caracteres.
 
-### 4. Plugue o SDK na aplicação (FastAPI/ASGI)
+### 6. Plugue o SDK na aplicação (FastAPI/ASGI)
 
-O pacote ainda não está no PyPI. Instale o SDK a partir da pasta do ReproMend, no mesmo ambiente Python que roda a aplicação:
+Instale o SDK no mesmo ambiente Python que roda a aplicação, a partir da pasta em que você clonou o ReproMend:
 
 ```powershell
 pip install "C:\caminho\do\repromend[sdk]"
@@ -141,9 +226,50 @@ app.add_middleware(
 )
 ```
 
-O middleware só age com `REPROMEND_ENABLED=true` e lê `REPROMEND_DAEMON_URL`, `REPROMEND_TOKEN` e `REPROMEND_COMMIT_SHA` do ambiente. Use em desenvolvimento ou *staging*: o evento leva o stack trace e a requisição (já redigida).
+Suba a aplicação a partir da raiz do repositório, com o SDK ligado:
 
-### 5. Falhas de terceiros e alertas
+```powershell
+cd C:\caminho\do\seu-app
+$env:REPROMEND_ENABLED = "true"
+$env:REPROMEND_DAEMON_URL = "http://127.0.0.1:8787/events"
+$env:REPROMEND_COMMIT_SHA = git rev-parse HEAD
+uvicorn app.main:app --port 8000
+```
+
+- O middleware só age com `REPROMEND_ENABLED=true`. Use em desenvolvimento ou *staging*: o evento leva o stack trace e a requisição (já redigida).
+- `REPROMEND_COMMIT_SHA` é o commit que a aplicação está rodando; a sandbox reproduz o erro nele. Sem a variável, vale o `HEAD` do repositório na hora do ciclo.
+- `REPROMEND_DAEMON_URL` é o endereço do daemon. O padrão é `http://localhost:8787/events`, mas no Windows `localhost` pode tentar o IPv6 antes e atrasar a conexão, e o SDK desiste do envio, sem aviso, se o daemon não responde em 2 s. Por isso o exemplo usa `127.0.0.1`.
+- `REPROMEND_TOKEN` é o mesmo token do daemon, se você definiu um.
+- O SDK calcula o caminho dos arquivos do stack trace a partir da pasta em que a aplicação roda, e é esse caminho que precisa casar com `owner_paths`. Se a aplicação não roda da raiz do repositório, passe `app_root=r"C:\caminho\do\seu-app"` ao middleware.
+
+O middleware também aceita esses valores como argumentos (`daemon_url`, `token`, `commit_sha`, `enabled`, `environment`).
+
+### 7. O primeiro incidente
+
+Provoque um erro não tratado numa rota cujo código está em `owner_paths` de um agente. A aplicação responde 500 normalmente, e o incidente aparece no painel. O agente monta o contexto do módulo, pede ao modelo um teste que reproduz o erro (RED) e depois a correção, que só passa se lint, reprodução, unit e contrato ficarem verdes (GREEN). No fim sai o PR (passo 8) ou o rascunho dele em `<pasta de estado>\pr_drafts\`, e o invariante aprendido vai para `<pasta de estado>\memory\<agente>.md`.
+
+Se nada aparece no painel:
+
+- A aba Conexões diz quando chegou o último evento. Se nunca chegou, confira `REPROMEND_ENABLED`, `REPROMEND_DAEMON_URL` e o token no terminal da aplicação. O log do daemon mostra cada `POST /events` recebido.
+- O agente é escolhido pelo último arquivo da sua aplicação no stack trace. Se ele não casa com nenhum `owner_paths`, o daemon ignora o erro (a não ser que seja falha de terceiros, passo 9).
+- O mesmo erro (mesmo tipo, arquivo e função) é ignorado durante o `cooldown_minutes` do agente depois da primeira vez.
+
+### 8. Abra PRs no GitHub
+
+Sem GitHub configurado, a correção sai como rascunho local em `<pasta de estado>\pr_drafts\`. Para abrir o PR de verdade, preencha o GitHub na aba Conexões ou defina, antes de `repromend serve`:
+
+```powershell
+$env:GITHUB_TOKEN = "<token>"
+$env:GITHUB_REPO = "seu-usuario/seu-app"
+$env:GITHUB_BASE_BRANCH = "main"    # padrão: main
+```
+
+- O token precisa de acesso ao repositório com escrita em conteúdo e em Pull Requests: num token *fine-grained*, as permissões **Contents** e **Pull requests** em *Read and write*; num token clássico, o escopo `repo`.
+- A branch `repromend/<agente>/...` nasce da branch base no GitHub, e a correção entra nela por commits da API. Então a branch base no GitHub precisa ter o código do incidente: faça push antes.
+- Se o GitHub falhar (token sem permissão, fora do ar), a correção não se perde: vira rascunho, e a linha do tempo diz por quê.
+- `REPROMEND_PR_DRY_RUN=true` força o rascunho mesmo com o GitHub configurado.
+
+### 9. Falhas de terceiros e alertas
 
 Antes de acionar um agente, o daemon faz uma triagem. Se o erro vem de um serviço de terceiros, não há o que corrigir no código: o incidente fica como **externo** no painel, com o diagnóstico e o que fazer, e nenhum modelo, sandbox ou PR é usado. As regras prontas reconhecem:
 
@@ -163,23 +289,31 @@ external_services:
     action: "Pedir aumento da cota ao suporte."
 ```
 
-A triagem roda antes da escolha do agente: uma falha externa no cliente HTTP ou na sessão do banco é avisada mesmo que nenhum agente cuide daquele arquivo. Cada serviço gera um aviso por cooldown, por mais vezes que a falha se repita.
+A triagem roda antes da escolha do agente: uma falha externa no cliente HTTP ou na sessão do banco é avisada mesmo que nenhum agente cuide daquele arquivo. Cada serviço gera um aviso por cooldown, por mais vezes que a falha se repita. Para desligar as regras prontas e ficar só com as suas, use `builtin_external_rules: false`.
 
-Para receber os avisos, aponte `REPROMEND_ALERT_WEBHOOK_URL` para um receptor (n8n, Make, Zapier ou um sistema seu, que podem repassar para WhatsApp, Telegram ou e-mail). O daemon faz um `POST` com JSON a cada desfecho: `external`, `fixed`, `not_fixed` ou `error`. O campo `text` já vem pronto para mensagem, `action` diz o que fazer e `panel_url` abre o incidente (com `REPROMEND_PUBLIC_URL`). Com `REPROMEND_ALERT_TOKEN`, o pedido leva `Authorization: Bearer <token>`. Para conferir o receptor:
+Para receber os avisos, aponte `REPROMEND_ALERT_WEBHOOK_URL` para um receptor (n8n, Make, Zapier ou um sistema seu, que podem repassar para WhatsApp, Telegram ou e-mail), ou preencha os alertas na aba Conexões. O daemon faz um `POST` com JSON a cada desfecho: `external`, `fixed`, `not_fixed` ou `error`. O campo `text` já vem pronto para mensagem, `action` diz o que fazer e `panel_url` abre o incidente (com `REPROMEND_PUBLIC_URL`). Com `REPROMEND_ALERT_TOKEN`, o pedido leva `Authorization: Bearer <token>`. Para conferir o receptor:
 
 ```powershell
-repromend alert-test
+repromend alert-test   # envia um alerta de exemplo para REPROMEND_ALERT_WEBHOOK_URL
 ```
+
+O `alert-test` lê só as variáveis de ambiente; o que foi salvo no painel se testa pelo botão da aba Conexões.
 
 ### Outros comandos
 
 ```powershell
-repromend replay .repromend\events\<id>.json   # reexecuta um incidente salvo (respeita a triagem; --skip-triage ignora)
+repromend replay <event_id>     # reexecuta um incidente salvo, ou passe o caminho do .json em <pasta de estado>\events\
 ```
 
-Rodar o mesmo incidente de novo com PR real não falha mais por "branch já existe": se o PR dele ainda está aberto e só mexe em arquivos que a correção nova também traz, ele recebe os commits novos. Senão (PR fechado, mergeado ou com outros arquivos), sai um PR novo numa branch com sufixo (`-2`, `-3`...), e o PR antigo que ainda estava aberto ganha um comentário apontando o novo.
+O `replay` roda o ciclo no próprio terminal, sem o daemon. Ele usa `REPROMEND_REPO_PATH` e `REPROMEND_STATE_DIR` (ou `--repo-path` e `--state-dir`), lê o `agent-scope.yaml` da raiz do repositório (outro: `--scope-file`) e só conhece as variáveis de ambiente: modelo (`LLM_MODEL` ou `--model`), chave do provedor e `GITHUB_*`. O que foi salvo no painel não vale para ele. Por padrão, o resultado vira rascunho; `--open-pr` abre o PR. Ele respeita a triagem; `--skip-triage` roda o ciclo mesmo numa falha externa.
 
-Todas as variáveis estão em [`.env.example`](.env.example).
+Rodar o mesmo incidente de novo com PR real não falha por "branch já existe": se o PR dele ainda está aberto e só mexe em arquivos que a correção nova também traz, ele recebe os commits novos. Senão (PR fechado, mergeado ou com outros arquivos), sai um PR novo numa branch com sufixo (`-2`, `-3`...), e o PR antigo que ainda estava aberto ganha um comentário apontando o novo.
+
+Todas as variáveis, com os valores padrão, estão em [`.env.example`](.env.example).
+
+### Daemon em container
+
+O [`Dockerfile`](Dockerfile) da raiz e [`examples/erp/docker-compose.override.yml`](examples/erp/docker-compose.override.yml) sobem o daemon num container que usa o Docker do host. Esse caminho ainda não foi validado de ponta a ponta: a sandbox monta a pasta temporária do clone pelo caminho de dentro do container do daemon, que o Docker do host não enxerga. Por enquanto, rode o daemon direto na máquina, como nos passos acima.
 
 ---
 
@@ -212,6 +346,7 @@ Mais detalhes e como reportar falhas em [SECURITY.md](SECURITY.md).
 - [Arquitetura Técnica (v0.2)](docs/ARCHITECTURE.md)
 - [Benchmark no ERP Piloto (5 Cases)](docs/ERP_BENCHMARK_CASES.md)
 - [Padrões de bug que o agente confere: checklist e regras por projeto](docs/LICOES.md)
+- [Painel: como abrir e o que se configura nele](docs/panel.md)
 - [Roadmap Master e Índice de Etapas Posteriores](docs/ROADMAP.md)
 
 ---

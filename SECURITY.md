@@ -9,7 +9,7 @@ O **ReproMend** interage com stack traces de runtime, código-fonte e automaçã
   - Atrás de um proxy reverso na mesma máquina, todo acesso chega como local: nesse caso, defina `REPROMEND_TOKEN`.
   - O token viaja em texto puro no HTTP: fora da máquina, use uma rede interna (como a do Compose) ou HTTPS no proxy.
 - **Sanitização na borda (SDK):** `repromend.sdk.sanitizer` redige recursivamente chaves sensíveis (`password`, `token`, `authorization`, `cpf`, `cnpj`, `api_key`, etc.) antes do payload sair da aplicação alvo.
-- **Montagem somente leitura:** O repositório alvo é montado como `:ro` no daemon; toda modificação ocorre em um clone temporário descartável.
+- **Repositório alvo intocado:** o daemon não escreve no repositório da aplicação; toda modificação ocorre em um clone temporário descartável. No exemplo de Docker Compose, o repositório é montado como `:ro`. A pasta de estado (`REPROMEND_STATE_DIR`) é a única em que o daemon grava; deixe-a fora do repositório ou no `.gitignore`.
 - **Isolamento de rede da sandbox:** Containers de validação sobem em rede Docker efêmera `internal=True` (sem saída para a internet), com `cap_drop=["ALL"]`, `no-new-privileges`, `pids_limit` e limites de CPU/RAM.
   - Nada roda como root: a aplicação usa o usuário do host (no Linux), e o Postgres, o usuário `postgres` da imagem.
 - **Dados de fora no prompt:** o evento e a saída da sandbox vão ao modelo marcados como dado externo, com um nonce por ciclo. Cabeçalhos ficam de fora, e o corpo vai cortado. Texto com cara de instrução gera aviso no PR. Título e corpo do PR não renderizam link, imagem, HTML nem menção vindos do erro ou do modelo.
@@ -21,4 +21,4 @@ O **ReproMend** interage com stack traces de runtime, código-fonte e automaçã
 
 ## Reportando vulnerabilidades
 
-Não abra Issues públicas para falhas de segurança (como *prompt injection* na sandbox, vazamento de PII ou escape de escopo). Reporte diretamente via **GitHub Security Advisories** do repositório.
+Não abra Issues públicas para falhas de segurança (como *prompt injection* na sandbox, vazamento de PII ou escape de escopo). Reporte em particular pela aba **Security** do repositório, em [*Report a vulnerability*](https://github.com/Boarreto/repromend/security/advisories/new). Se o formulário não aparecer, abra uma Issue pedindo um contato privado, sem nenhum detalhe da falha.
