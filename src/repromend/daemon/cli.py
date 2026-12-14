@@ -1,22 +1,29 @@
 # SPDX-License-Identifier: MIT
 # Copyright (c) 2026 Vitor Alberto Boarreto
 
+import json
 import os
+import subprocess
 from pathlib import Path
 from typing import Annotated
 
 import typer
 import uvicorn
+import yaml
 
 from repromend.daemon import alerts
 from repromend.daemon.auth import TOKEN_ENV, configured_token, is_loopback_host, token_problem
 from repromend.daemon.orchestrator.loop import HealingOrchestrator
+from repromend.daemon.proactive import auditor as proactive_auditor
+from repromend.daemon.proactive.diff import collect_changesets
 from repromend.daemon.sandbox.runner import SandboxRunner
 from repromend.daemon.scope.ast_mapper import build_scope_context, match_agent_for_file
 from repromend.daemon.storage import EventStore
 from repromend.daemon.triage import triage_event
 from repromend.daemon.vcs.github_pr import GitHubPRCreator
+from repromend.daemon.vcs.pr_commenter import CommentResult, post_report
 from repromend.schemas.config import DEFAULT_LLM_MODEL, load_scope_config
+from repromend.schemas.proactive import ProactiveReport
 
 app = typer.Typer(help="ReproMend CLI — guardião autônomo de debug por módulo.")
 
@@ -230,4 +237,146 @@ def alert_test() -> None:
     ok, detail = alerts.send_alert(payload, url, os.getenv(alerts.ALERT_TOKEN_ENV) or None)
     typer.echo(f"Alerta de teste: {detail}")
     if not ok:
+        raise typer.Exit(code=1)
+
+
+@app.command("audit-pr")
+def audit_pr(
+    base: Annotated[str, typer.Option("--base", help="Ref ou SHA base do PR")] = "main",
+    head: Annotated[str, typer.Option("--head", help="Ref ou SHA de destino do PR")] = "HEAD",
+    repo_path: Annotated[
+        Path | None, typer.Option("--repo-path", help="Caminho do repositório alvo")
+    ] = None,
+    scope_file: Annotated[
+        Path | None, typer.Option("--scope-file", help="Caminho para agent-scope.yaml")
+    ] = None,
+    model: Annotated[
+        str | None, typer.Option("--model", help="Modelo LiteLLM a usar")
+    ] = None,
+    state_dir: Annotated[
+        Path | None, typer.Option("--state-dir", help="Diretório de estado local")
+    ] = None,
+    pr_number: Annotated[
+        int | None, typer.Option("--pr-number", help="Número do Pull Request no GitHub")
+    ] = None,
+    comment: Annotated[
+        bool,
+        typer.Option(
+            "--comment/--no-comment",
+            help="Publica comentário no PR no GitHub em vez de salvar só rascunho",
+        ),
+    ] = False,
+    as_json: Annotated[
+        bool, typer.Option("--json", help="Imprime os relatórios em JSON")
+    ] = False,
+) -> None:
+    """Audita as alterações de um Pull Request nos agentes com modo proativo ativo."""
+    resolved_repo = (repo_path or Path(os.getenv("REPROMEND_REPO_PATH", "."))).resolve()
+    resolved_state = state_dir or Path(os.getenv("REPROMEND_STATE_DIR", ".repromend"))
+    resolved_model = model or os.getenv("LLM_MODEL", DEFAULT_LLM_MODEL)
+    env_scope = os.getenv("REPROMEND_SCOPE_FILE")
+    cfg_path = scope_file or (
+        Path(env_scope) if env_scope else (resolved_repo / "agent-scope.yaml")
+    )
+    github_repo = os.getenv("GITHUB_REPO") or os.getenv("GITHUB_REPOSITORY") or None
+
+    try:
+        config = load_scope_config(cfg_path)
+    except (OSError, ValueError, yaml.YAMLError) as exc:
+        typer.echo(f"Erro ao carregar configuração ({cfg_path}): {exc}", err=True)
+        raise typer.Exit(code=2) from None
+
+    try:
+        changesets = collect_changesets(
+            resolved_repo,
+            base,
+            head,
+            config,
+            repo=github_repo,
+            pr_number=pr_number,
+        )
+    except (ValueError, RuntimeError, subprocess.SubprocessError, OSError) as exc:
+        typer.echo(f"Erro ao extrair diff ({base}...{head}): {exc}", err=True)
+        raise typer.Exit(code=2) from None
+
+    if not changesets:
+        if as_json:
+            typer.echo("[]")
+        else:
+            typer.echo("Nenhuma alteração no escopo de agentes com modo proativo ativo.")
+        return
+
+    agents_by_name = {agent.name: agent for agent in config.agents}
+    reports: list[ProactiveReport] = []
+    deliveries: list[tuple[ProactiveReport, CommentResult]] = []
+    had_error = False
+
+    for changeset in changesets:
+        agent = agents_by_name[changeset.agent_name]
+        try:
+            report = proactive_auditor.audit_changeset(
+                changeset,
+                agent,
+                config.sandbox,
+                repo_path=resolved_repo,
+                state_dir=resolved_state,
+                model=resolved_model,
+            )
+        except NotImplementedError as exc:
+            typer.echo(
+                f"Núcleo do modo proativo ainda não disponível ({exc}).",
+                err=True,
+            )
+            raise typer.Exit(code=2) from None
+        except Exception as exc:
+            typer.echo(f"Erro ao auditar agente '{agent.name}': {exc}", err=True)
+            raise typer.Exit(code=2) from None
+
+        reports.append(report)
+        if report.status == "error":
+            had_error = True
+
+        drafts_dir = resolved_state / "pr_drafts"
+        try:
+            delivery = post_report(
+                report,
+                repo=github_repo,
+                dry_run=not comment,
+                drafts_dir=drafts_dir,
+            )
+        except Exception as exc:
+            # Preserva o rascunho local se a publicação no GitHub falhar.
+            delivery = post_report(report, dry_run=True, drafts_dir=drafts_dir)
+            typer.echo(
+                f"Falha ao publicar comentário do agente '{agent.name}': {exc}",
+                err=True,
+            )
+            had_error = True
+        deliveries.append((report, delivery))
+
+    if as_json:
+        typer.echo(
+            json.dumps(
+                [report.model_dump(mode="json") for report in reports],
+                ensure_ascii=False,
+                indent=2,
+            )
+        )
+    else:
+        for report, delivery in deliveries:
+            typer.echo(
+                f"[{report.agent_name}] status={report.status} | "
+                f"achados={len(report.findings)} | {report.summary}"
+            )
+            typer.echo(f"  {delivery.message}")
+
+    if had_error:
+        raise typer.Exit(code=2)
+
+    should_fail = any(
+        (report.status == "findings" or bool(report.findings))
+        and agents_by_name[report.agent_name].proactive.fail_check_on_bug_found
+        for report in reports
+    )
+    if should_fail:
         raise typer.Exit(code=1)
