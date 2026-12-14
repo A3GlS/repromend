@@ -1,0 +1,45 @@
+# SPDX-License-Identifier: MIT
+# Copyright (c) 2026 Vitor Alberto Boarreto
+"""Validação estrutural do workflow reutilizável `.github/workflows/repromend-proactive.yml`."""
+
+from pathlib import Path
+
+import yaml
+
+REPO_ROOT = Path(__file__).resolve().parents[1]
+WORKFLOW_PATH = REPO_ROOT / ".github" / "workflows" / "repromend-proactive.yml"
+EXAMPLE_PATH = REPO_ROOT / "examples" / "proactive" / "README.md"
+
+
+def test_reusable_workflow_contract_and_security() -> None:
+    data = yaml.safe_load(WORKFLOW_PATH.read_text(encoding="utf-8"))
+    # PyYAML 1.1 interpreta a chave `on` sem aspas como True.
+    triggers = data.get("on", data.get(True))
+    assert "workflow_call" in triggers
+
+    call = triggers["workflow_call"]
+    assert "model" in call["inputs"]
+    assert "python-version" in call["inputs"]
+    assert "llm_api_key" in call["secrets"]
+
+    assert data["permissions"] == {"contents": "read", "pull-requests": "write"}
+
+    job = next(iter(data["jobs"].values()))
+    steps = job["steps"]
+
+    checkout = next(s for s in steps if str(s.get("uses", "")).startswith("actions/checkout@"))
+    assert checkout["with"]["fetch-depth"] == 0
+
+    audit_step = next(s for s in steps if "repromend audit-pr" in str(s.get("run", "")))
+    assert "secrets." not in audit_step["run"]
+    assert audit_step["env"]["LLM_API_KEY"] == "${{ secrets.llm_api_key }}"
+    assert "--comment" in audit_step["run"]
+    assert "github.event.pull_request.base.sha" in audit_step["run"]
+    assert "github.event.pull_request.head.sha" in audit_step["run"]
+    assert "github.event.pull_request.number" in audit_step["run"]
+
+
+def test_proactive_example_readme_exists_and_references_workflow() -> None:
+    text = EXAMPLE_PATH.read_text(encoding="utf-8")
+    assert "repromend-proactive.yml" in text
+    assert "llm_api_key" in text

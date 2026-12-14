@@ -1,0 +1,63 @@
+name: ReproMend Proativo (PR)
+
+on:
+  workflow_call:
+    inputs:
+      model:
+        description: "Modelo LiteLLM no formato provedor/modelo (ex.: gemini/gemini-3.5-flash)"
+        required: false
+        type: string
+        default: "anthropic/claude-sonnet-5-5"
+      python-version:
+        description: "Versão do Python usada para executar o ReproMend"
+        required: false
+        type: string
+        default: "3.12"
+    secrets:
+      llm_api_key:
+        description: "Chave de API do provedor configurado em inputs.model"
+        required: true
+
+permissions:
+  contents: read
+  pull-requests: write
+
+jobs:
+  audit-pr:
+    name: Auditoria proativa do PR
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout com histórico completo
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Configura Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: ${{ inputs.python-version }}
+
+      - name: Instala o ReproMend
+        run: pip install --no-cache-dir "repromend[daemon] @ git+https://github.com/Boarreto/repromend.git@main"
+
+      - name: Audita Pull Request
+        shell: bash
+        env:
+          LLM_MODEL: ${{ inputs.model }}
+          LLM_API_KEY: ${{ secrets.llm_api_key }}
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GITHUB_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          # Repassa a chave para a variável esperada pelo provedor no LiteLLM sem escrevê-la em log.
+          case "$LLM_MODEL" in
+            anthropic/*) export ANTHROPIC_API_KEY="$LLM_API_KEY" ;;
+            gemini/*)    export GEMINI_API_KEY="$LLM_API_KEY" ;;
+            openai/*)    export OPENAI_API_KEY="$LLM_API_KEY" ;;
+          esac
+          repromend audit-pr \
+            --base "${{ github.event.pull_request.base.sha }}" \
+            --head "${{ github.event.pull_request.head.sha }}" \
+            --pr-number "${{ github.event.pull_request.number }}" \
+            --model "$LLM_MODEL" \
+            --comment
