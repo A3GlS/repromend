@@ -231,3 +231,31 @@ def test_model_needs_provider_prefix(store: SettingsStore) -> None:
         store.update({"llm_model": "/gemini-3.5-flash"})
     store.update({"llm_model": "gemini/gemini-3.5-flash"})
     assert store.get("llm_model") == "gemini/gemini-3.5-flash"
+
+
+def test_llm_test_shows_a_plain_message_not_the_exception(
+    client: TestClient, store: SettingsStore, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    store.update({"llm_model": "anthropic/claude-sonnet-5-5"})
+
+    class AuthenticationError(Exception):
+        pass
+
+    def failing(**_kwargs: Any) -> Any:
+        raise AuthenticationError("Traceback (most recent call last): segredo interno")
+
+    monkeypatch.setattr(api.litellm, "completion", failing)
+    message = client.post("/api/connections/llm/test", headers=PANEL).json()["message"]
+    assert message == "O provedor recusou a chave. Confira a chave e o modelo."
+
+
+def test_model_name_check_is_fast_on_hostile_input(store: SettingsStore) -> None:
+    import time
+
+    started = time.monotonic()
+    for hostile in ("0" * 50_000, "a/" + "0" * 50_000, "0" * 25_000 + "/" + "@" * 25_000):
+        with pytest.raises(ValueError):
+            store.update({"llm_model": hostile})
+    assert time.monotonic() - started < 1
+    store.update({"llm_model": "gemini/gemini-3.5-flash"})
+    store.update({"llm_model": "openrouter/meta-llama/llama-4:free"})

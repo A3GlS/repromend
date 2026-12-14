@@ -28,7 +28,10 @@ _REPO = re.compile(r"[A-Za-z0-9_.-]{1,100}/[A-Za-z0-9_.-]{1,100}")
 _REF = re.compile(r"[A-Za-z0-9][A-Za-z0-9._/-]{0,199}")
 # Formato do LiteLLM: provedor/modelo (ex.: gemini/gemini-3.5-flash).
 # Sem o provedor, a chamada falha.
-_MODEL = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]*/[A-Za-z0-9][A-Za-z0-9._:/@-]*")
+# provedor/modelo, conferido em duas partes de tamanho fixo: sem `*` seguido de outro
+# trecho que aceite os mesmos caracteres, a checagem é linear em qualquer texto.
+_MODEL_PROVIDER = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,49}")
+_MODEL_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9._:/@-]{0,149}")
 MAX_SECRET_CHARS = 500
 
 
@@ -108,6 +111,11 @@ def mask(value: str) -> str:
     return f"…{value[-4:]}" if len(value) > 8 else "…"
 
 
+def _is_model_name(value: str) -> bool:
+    provider, slash, name = value.partition("/")
+    return bool(slash and _MODEL_PROVIDER.fullmatch(provider) and _MODEL_NAME.fullmatch(name))
+
+
 def _validate(field: Field, value: str) -> str:
     value = value.strip()
     if field.secret:
@@ -119,7 +127,7 @@ def _validate(field: Field, value: str) -> str:
         raise ValueError(f"{field.label}: use o formato dono/nome")
     if field.kind == "ref" and (not _REF.fullmatch(value) or ".." in value):
         raise ValueError(f"{field.label}: nome de branch inválido")
-    if field.kind == "model" and (len(value) > 200 or not _MODEL.fullmatch(value)):
+    if field.kind == "model" and not _is_model_name(value):
         raise ValueError(
             f"{field.label}: use provedor/modelo, por exemplo gemini/gemini-3.5-flash "
             "ou anthropic/claude-sonnet-5-5"

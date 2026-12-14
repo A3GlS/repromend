@@ -1,5 +1,7 @@
 from pathlib import Path
 
+import pytest
+
 from repromend.daemon.orchestrator.loop import HealingOutcome
 from repromend.daemon.storage import EventStore
 from repromend.daemon.vcs.github_pr import GitHubPRCreator, build_branch_name, build_pr_description
@@ -109,3 +111,22 @@ def test_validation_note_reflects_the_sandbox() -> None:
     with_db = build_validation_note(minimal, SandboxConfig(postgres=PostgresServiceConfig()))
     assert "PostgreSQL efêmero" in with_db
     assert with_db.endswith("teste de reprodução e testes unitários.")
+
+
+@pytest.mark.parametrize(
+    "bad_id", ["../outcomes/x", "..\\..\\settings", "/etc/passwd", "C:\\Windows\\win", "", "a" * 65]
+)
+def test_event_id_never_leaves_its_folder(tmp_path: Path, bad_id: str) -> None:
+    store = EventStore(tmp_path / "state")
+    (tmp_path / "settings.json").write_text("{}", encoding="utf-8")
+
+    assert store.has_event(bad_id) is False
+    assert store.read_progress(bad_id) == []
+    assert store.incident_detail(bad_id) is None
+    assert store.is_running(bad_id) is False
+    store.append_progress(bad_id, "received", {})
+    assert not any((tmp_path / "state" / "progress").iterdir())
+    with pytest.raises(ValueError):
+        store.load_event(bad_id)
+    with pytest.raises(ValueError):
+        store.start_replay(bad_id)

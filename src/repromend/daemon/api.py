@@ -33,6 +33,7 @@ from repromend.daemon.proactive import auditor as proactive_auditor
 from repromend.daemon.proactive.diff import collect_changesets, validate_git_ref
 from repromend.daemon.sandbox.runner import SANDBOX_LABEL, SandboxRunner, remove_orphans
 from repromend.daemon.scope.ast_mapper import build_scope_context, match_agent_for_file
+from repromend.daemon.settings import FIELDS as SETTINGS_FIELDS
 from repromend.daemon.settings import SettingsStore
 from repromend.daemon.storage import EventStore, is_safe_event_id
 from repromend.daemon.triage import external_fingerprint, triage_event
@@ -588,7 +589,9 @@ def api_update_settings(changes: dict[str, Any]) -> dict[str, Any]:
         settings.update(changes)
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from None
-    logger.info("Configurações alteradas pelo painel: %s", ", ".join(sorted(changes)))
+    # Só nomes da lista fixa de campos vão para o log, nunca texto vindo da requisição.
+    changed = [field.name for field in SETTINGS_FIELDS if field.name in changes]
+    logger.info("Configurações alteradas pelo painel: %s", ", ".join(changed))
     return api_settings()
 
 
@@ -599,6 +602,26 @@ def _scrub(text: str) -> str:
         if secret and len(secret) >= 6:
             text = text.replace(secret, "…")
     return text[:400]
+
+
+_LLM_ERRORS = (
+    ("AuthenticationError", "O provedor recusou a chave. Confira a chave e o modelo."),
+    ("PermissionDeniedError", "A chave não tem acesso a este modelo."),
+    ("NotFoundError", "O provedor não encontrou este modelo. Confira o nome."),
+    ("RateLimitError", "Limite de uso do provedor atingido. Tente de novo mais tarde."),
+    ("Timeout", "O provedor demorou demais para responder."),
+    ("APIConnectionError", "Sem conexão com o provedor. Confira a URL e a rede."),
+    ("ServiceUnavailableError", "O provedor está fora do ar ou sobrecarregado agora."),
+    ("BadRequestError", "O provedor recusou o pedido. Confira o nome do modelo."),
+)
+
+
+def _llm_error_message(exc: Exception) -> str:
+    names = {cls.__name__ for cls in type(exc).__mro__}
+    for name, message in _LLM_ERRORS:
+        if name in names:
+            return message
+    return "A chamada ao modelo falhou. O detalhe está no log do daemon."
 
 
 @app.post("/api/connections/llm/test", dependencies=PANEL_ACTION)
@@ -625,7 +648,10 @@ def api_test_llm() -> dict[str, Any]:
             **extra,
         )
     except Exception as exc:
-        return {"ok": False, "message": _scrub(f"{type(exc).__name__}: {exc}")}
+        # O detalhe do provedor fica no log do daemon; o painel recebe uma frase pronta
+        # pelo tipo do erro, sem texto da exceção.
+        logger.warning("Teste de conexão com %s falhou: %s", model, _scrub(repr(exc)))
+        return {"ok": False, "message": _llm_error_message(exc)}
     elapsed = int((time.monotonic() - started) * 1000)
     return {"ok": True, "message": f"{model} respondeu em {elapsed} ms.", "latency_ms": elapsed}
 

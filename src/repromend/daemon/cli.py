@@ -176,7 +176,9 @@ def replay(
     config = load_scope_config(cfg_path)
 
     store = EventStore(resolved_state)
-    event = store.load_event(event_file)
+    # Arquivo que existe é lido como arquivo; qualquer outra coisa é um event_id.
+    as_file = Path(event_file)
+    event = store.load_event(as_file if as_file.is_file() else str(event_file))
     agent = match_agent_for_file(event.culprit_file, config)
 
     diagnosis = None if skip_triage else triage_event(event, config)
