@@ -1,82 +1,87 @@
 # ReproMend
 
-<p align="center"><img src="docs/assets/repromend.gif" width="640" alt="Animação em pixel art: um bug entra num módulo, o agente reproduz o erro num teste (RED), corrige e passa em lint, unit e contrato (GREEN) e entrega um Pull Request." /></p>
+<p align="center"><strong>English</strong> · <a href="README.pt-BR.md">Português (Brasil)</a></p>
 
-> **Guardião autônomo open-source de debug em tempo real com escopo declarativo por módulo.**
+<p align="center"><img src="docs/assets/repromend.gif" width="640" alt="Pixel art animation: a bug enters a module, the agent reproduces the failure in a test (RED), fixes it and passes lint, unit, and contract tests (GREEN), and delivers a Pull Request." /></p>
 
-O **ReproMend** é uma alternativa open-source, *self-hosted* e agnóstica de telemetria/LLM a ferramentas proprietárias como *Sentry Seer Autofix* e *Datadog Bits Code*.
+> **Open-source autonomous real-time debugging guardian with declarative per-module scope.**
 
-Em vez de expor o repositório inteiro para um agente genérico, você designa **agentes especialistas para módulos específicos** do seu código (ex.: `estoque`, `pedidos`, `billing`) por meio de um arquivo declarativo (`agent-scope.yaml`). Cada agente aprende os invariantes da sua área, escuta exceções em tempo real, reproduz o bug em uma **sandbox Docker isolada com Postgres efêmero**, valida a correção contra testes unitários e de contrato e abre um **Pull Request auditável no GitHub**.
+**ReproMend** is an open-source, self-hosted, telemetry- and LLM-agnostic alternative to proprietary tools such as *Sentry Seer Autofix* and *Datadog Bits Code*.
 
----
-
-## Status — v0.2.0, pré-lançamento
-
-O ciclo completo já rodou num incidente real do ERP piloto (Python/FastAPI + PostgreSQL): o SDK capturou o erro, o agente do módulo reproduziu o bug num teste que falhava (RED), a correção passou em lint, reprodução, testes unitários e de contrato na sandbox (GREEN) e o rascunho do PR foi gerado. Na [demo](examples/demo/), o mesmo ciclo abriu um PR real no GitHub, com o teste de regressão e a correção.
-
-Com um modelo de API (Gemini, via LiteLLM), o ciclo rodou de ponta a ponta num projeto de teste com três módulos e um bug em cada: o modelo escreveu o teste de reprodução, a correção passou na sandbox e o rascunho do PR saiu sem intervenção. As primeiras rodadas mostraram que um teste que só chama a função deixa passar uma correção que esconde o erro; desde então o teste precisa conferir o resultado esperado e é recusado sem `assert` nem `pytest.raises`.
-
-Ainda não validado de ponta a ponta: o ciclo com um modelo local (Ollama). No piloto e na demo, as respostas foram dadas no **modo manual**.
-
-O que existe hoje:
-
-- **SDK (`repromend.sdk`):** middleware ASGI que captura exceções não tratadas, redige campos sensíveis e envia o evento ao daemon sem atrasar a aplicação.
-- **Daemon (`repromend.daemon`):** `POST /events`, deduplicação por fingerprint com cooldown, histórico em `.repromend/` e acesso por token.
-- **Contexto por módulo:** cada agente declara `owner_paths` e `read_only_context` no `agent-scope.yaml`; o modelo recebe o código do módulo (o arquivo do erro sempre primeiro) e só as assinaturas públicas das dependências.
-- **Sandbox:** clone no `commit_sha` do incidente, rede Docker `internal=True`, `cap_drop=ALL`, Postgres efêmero em `tmpfs` e limite de tempo por comando.
-- **Loop RED/GREEN:** saídas estruturadas (Pydantic) via LiteLLM, reprodução obrigatória, guardrails de escopo e memória de invariantes por módulo.
-- **Triagem de falhas externas:** timeout, limite de requisições (HTTP 429), provedor fora do ar, acesso bloqueado e banco inacessível (como um Supabase gratuito pausado) não são tratados como bug: viram um diagnóstico com a ação a tomar, sem modelo, sandbox nem PR.
-- **Entrega:** PR no GitHub com o teste de regressão e o patch, ou rascunho local em modo *dry-run*.
-- **Alertas:** um aviso por incidente (falha externa, correção pronta, correção que não passou ou erro no ciclo) por webhook, com o texto pronto para mensagem.
-- **Painel (`/ui`):** lista de incidentes, ciclo RED/GREEN, saída de cada comando da sandbox, trocas com o modelo e rascunho do PR, atualizado a cada 2 s.
+Instead of exposing your entire repository to a generic agent, you assign **specialist agents to specific modules** of your codebase (e.g., `inventory`, `orders`, `billing`) through a declarative file (`agent-scope.yaml`). Each agent learns the invariants of its domain, listens to unhandled exceptions in real time, reproduces the bug inside an **isolated Docker sandbox with ephemeral Postgres**, validates the fix against unit and contract tests, and opens an **auditable Pull Request on GitHub**.
 
 ---
 
-## Estrutura do repositório
+## Status — v0.2.0, pre-release
+
+The full healing cycle has already run on a real incident in a pilot ERP (Python/FastAPI + PostgreSQL): the SDK captured the error, the module agent reproduced the bug in a failing test (RED), the fix passed lint, reproduction, unit, and contract tests inside the sandbox (GREEN), and the PR draft was generated. In the [demo](examples/demo/), the same cycle opened a real Pull Request on GitHub containing both the regression test and the fix.
+
+With an API model (Gemini, via LiteLLM), the cycle ran end-to-end on a three-module test project with one bug per module: the model wrote the reproduction test, the fix passed in the sandbox, and the PR draft came out unattended. Early runs showed that a test that merely calls the function lets through a fix that swallows the error; since then, reproduction tests must assert the expected outcome and are rejected without `assert` or `pytest.raises`.
+
+Not yet validated end-to-end: running the full cycle with a local model (Ollama). In the pilot and demo, answers can also be supplied in **manual mode**.
+
+What exists today:
+
+- **SDK (`repromend.sdk`):** ASGI middleware that captures unhandled exceptions, redacts sensitive fields, and dispatches events to the daemon without slowing down the application.
+- **Daemon (`repromend.daemon`):** `POST /events`, fingerprint deduplication with cooldown, incident history in `.repromend/`, token authentication, and GitHub PR webhook ingestion (`POST /webhooks/github`).
+- **Module-scoped context:** each agent declares `owner_paths` and `read_only_context` in `agent-scope.yaml`; the model receives the module's code (always placing the culprit file first) and only the public AST signatures of dependencies.
+- **Sandbox:** clean clone at the incident's `commit_sha`, internal Docker network (`internal=True`), `cap_drop=ALL`, ephemeral `tmpfs` PostgreSQL, and per-command timeouts.
+- **RED/GREEN loop:** structured outputs (Pydantic) via LiteLLM, mandatory bug reproduction, scope guardrails, and per-module invariant memory.
+- **Proactive PR mode (`repromend audit-pr`):** audits Pull Request diffs per module against learned invariants and edge cases in the sandbox before merge, via CLI, GitHub webhook, or reusable GitHub Action ([`examples/proactive/`](examples/proactive/README.md)).
+- **Third-party outage triage:** timeouts, rate limits (HTTP 429), upstream 5xx outages, auth rejections, and unreachable databases (such as a paused free-tier Supabase instance) are not treated as code bugs — they turn into a clear diagnosis with an actionable next step, without calling the LLM, spinning up a sandbox, or opening a PR.
+- **Delivery:** GitHub Pull Request with the regression test and patch, or a local Markdown draft in *dry-run* mode.
+- **Alerts:** one webhook notification per incident outcome (external outage, fix ready, unfixed, or cycle error) with ready-to-send messaging text.
+- **Web Panel (`/ui`):** live dashboard, filtered incident list, RED/GREEN timeline, sandbox command outputs, LLM exchanges, Connections manager, and PR drafts, refreshed every 2 s.
+
+---
+
+## Repository structure
 
 ```text
 repromend/
 ├── LICENSE / CONTRIBUTING.md / SECURITY.md
+├── README.md / README.pt-BR.md
 ├── docs/
-│   ├── VISION_AND_MARKET.md               # Visão completa e comparativo de mercado
-│   ├── ARCHITECTURE.md                    # Arquitetura técnica e fluxo ponta a ponta
-│   ├── ERP_BENCHMARK_CASES.md             # Estratégia e 5 cases de benchmark no ERP piloto
-│   ├── LICOES.md                          # Padrões de bug que o agente confere
-│   ├── panel.md                           # Como ligar o daemon e abrir o painel
-│   ├── ROADMAP.md                         # Roadmap Master (Fase Inicial + Índice Posterior)
+│   ├── VISION_AND_MARKET.md               # Product vision and market comparison
+│   ├── ARCHITECTURE.md                    # Technical architecture and end-to-end flow
+│   ├── ERP_BENCHMARK_CASES.md             # Benchmark strategy and 5 pilot ERP cases
+│   ├── LICOES.md                          # Bug patterns checked by every agent
+│   ├── panel.md                           # Starting the daemon and using the web panel
+│   ├── ROADMAP.md                         # Master Roadmap
 │   └── roadmaps/
-│       ├── 01_PROACTIVE_PR_MODE.md        # Etapa 1 (v0.3): Modo Proativo em PRs e Mutation Testing
-│       ├── 02_MULTILANG_TREESITTER.md     # Etapa 2 (v0.4): Multi-linguagem com Tree-sitter
-│       ├── 03_OBSERVABILITY_ADAPTERS.md   # Etapa 3 (v0.5): OTel, Sentry, Loki e Logs JSON
-│       ├── 04_SANDBOX_AND_QUEUE_SCALE.md  # Etapa 4 (v0.6): Redis/ARQ, Postgres TEMPLATE e Firecracker/E2B
-│       ├── 05_SEMANTIC_MEMORY_MULTIAGENT.md # Etapa 5 (v0.7): Memória Vetorial e Coordenação Multi-Agente
-│       └── 06_GOVERNANCE_SECURITY_METRICS.md # Etapa 6 (v1.0): Orçamento, Dashboard e Hardening Enterprise
-├── examples/demo/                         # Demo: API de estoque com bug proposital
-├── examples/erp/                          # agent-scope.yaml, Dockerfile e Compose de exemplo para um ERP
-├── scripts/smoke_test_runner.py           # Smoke test direto do Docker SandboxRunner
-├── scripts/pixel_repromend.py             # Gera a animação do topo deste README
-├── src/repromend/                         # Código-fonte (schemas, sdk e daemon)
-└── tests/                                 # Suíte de testes unitários
+│       ├── 01_PROACTIVE_PR_MODE.md        # Stage 1 (v0.3): Proactive PR Mode & Mutation Testing
+│       ├── 02_MULTILANG_TREESITTER.md     # Stage 2 (v0.4): Multi-language via Tree-sitter
+│       ├── 03_OBSERVABILITY_ADAPTERS.md   # Stage 3 (v0.5): OTel, Sentry, Loki & JSON Logs
+│       ├── 04_SANDBOX_AND_QUEUE_SCALE.md  # Stage 4 (v0.6): Redis/ARQ, Postgres TEMPLATE & Firecracker/E2B
+│       ├── 05_SEMANTIC_MEMORY_MULTIAGENT.md # Stage 5 (v0.7): Vector Memory & Multi-Agent Coordination
+│       └── 06_GOVERNANCE_SECURITY_METRICS.md # Stage 6 (v1.0): Budgets, Dashboard & Enterprise Hardening
+├── examples/demo/                         # Demo: inventory API with an intentional bug
+├── examples/erp/                          # Sample agent-scope.yaml, Dockerfile, and Compose for an ERP
+├── examples/proactive/                    # Reusable GitHub Action usage example for Proactive PR Mode
+├── scripts/smoke_test_runner.py           # Direct smoke test for Docker SandboxRunner
+├── scripts/pixel_repromend.py             # Generates the pixel-art animation at the top
+├── src/repromend/                         # Source code (schemas, sdk, and daemon)
+└── tests/                                 # Unit test suite
 ```
 
 ---
 
-## Experimente em 5 minutos
+## Try it in 5 minutes
 
-A pasta [`examples/demo`](examples/demo) traz uma API de estoque com um bug proposital (divisão por zero ao consultar a cobertura de um produto sem vendas), um agente para o módulo de estoque e testes de contrato com o módulo vizinho. O [passo a passo](examples/demo/README.md) sobe o daemon e a API, dispara o erro e mostra o ciclo RED/GREEN no painel até o rascunho do PR. Dá para rodar sem nenhum modelo: no modo manual, a demo traz as respostas prontas.
+The [`examples/demo`](examples/demo) directory ships an inventory API with an intentional bug (division by zero when querying stock coverage for a product with zero sales), an agent scoped to the inventory module, and contract tests with a neighboring module. The [walkthrough](examples/demo/README.md) starts the daemon and API, triggers the error, and shows the RED/GREEN healing loop in the panel all the way to the PR draft. No LLM key is required: in manual mode, the demo includes pre-built answers.
 
-## Começando (PowerShell)
+## Getting started (PowerShell)
 
-Os passos abaixo levam do clone ao primeiro incidente no seu projeto. Os comandos são de PowerShell no Windows. No Linux e no macOS, troque `.\.venv\Scripts\Activate.ps1` por `source .venv/bin/activate` e `$env:NOME = "valor"` por `export NOME="valor"`.
+The steps below take you from cloning to your first healed incident. Commands use PowerShell on Windows; on Linux and macOS, replace `.\.venv\Scripts\Activate.ps1` with `source .venv/bin/activate` and `$env:NAME = "value"` with `export NAME="value"`.
 
-### 0. Pré-requisitos
+### 0. Prerequisites
 
-- Python 3.11 ou mais novo, e Git.
-- Docker rodando (no Windows e no macOS, o Docker Desktop aberto): cada correção é validada num container.
-- Uma aplicação Python ASGI (FastAPI ou Starlette) com testes em `pytest`, num repositório git com pelo menos um commit.
-- Um modelo: uma chave de API (Gemini, Anthropic, OpenAI...), um servidor Ollama em outra máquina ou nenhum, no modo manual.
+- Python 3.11 or newer, and Git.
+- Running Docker daemon (Docker Desktop open on Windows/macOS): every fix is validated inside a container.
+- A Python ASGI application (FastAPI or Starlette) tested with `pytest`, inside a Git repository with at least one commit.
+- An LLM: an API key (Gemini, Anthropic, OpenAI, etc.), an Ollama server on your network, or none at all in manual mode.
 
-### 1. Instale
+### 1. Install
 
 ```powershell
 git clone https://github.com/Boarreto/repromend.git
@@ -84,47 +89,47 @@ cd repromend
 python -m venv .venv
 .\.venv\Scripts\Activate.ps1
 pip install -e ".[sdk,daemon,dev]"
-repromend --help     # init, validate-config, serve, smoke, replay e alert-test
-pytest -q            # opcional: a suíte não precisa de Docker nem de modelo
+repromend --help     # init, validate-config, serve, smoke, replay, audit-pr, and alert-test
+pytest -q            # optional: the test suite requires neither Docker nor an LLM
 ```
 
-O pacote ainda não está no PyPI: o comando `repromend` existe só no ambiente em que você o instalou. Ative o `.venv` em cada terminal novo.
+The package is not published on PyPI yet: the `repromend` command is available in the virtual environment where you installed it. Activate `.venv` in each new terminal.
 
-O ReproMend lê a configuração das variáveis de ambiente do terminal em que roda. Ele não lê nenhum arquivo `.env`: o [`.env.example`](.env.example) só lista as variáveis e os valores padrão. No PowerShell, `$env:NOME = "valor"` vale até você fechar aquele terminal. Modelo, chave, GitHub e alertas também podem ser salvos no painel (passo 5) e aí não dependem do terminal.
+ReproMend reads configuration from environment variables in the terminal where it runs. It does **not** load `.env` files automatically: [`.env.example`](.env.example) documents all variables and default values. Model, API key, GitHub credentials, and alert webhooks can also be saved directly in the web panel (Step 5) so they persist across terminals.
 
-### 2. Declare os agentes
+### 2. Declare your agents
 
-O `agent-scope.yaml` fica na raiz do repositório da sua aplicação. Cada agente cuida de um módulo (`owner_paths`) e diz como testá-lo. Gere o arquivo inicial:
+Place `agent-scope.yaml` at the root of your application repository. Each agent owns a module (`owner_paths`) and defines how to test it. Generate a starter file:
 
 ```powershell
-cd C:\caminho\do\seu-app
-repromend init       # cria agent-scope.yaml na pasta atual (não sobrescreve um que já exista)
+cd C:\path\to\your-app
+repromend init       # creates agent-scope.yaml in the current folder (never overwrites an existing file)
 ```
 
-O arquivo gerado é um exemplo com Postgres e Alembic. Ajuste para o seu projeto:
+The generated file includes a Postgres + Alembic example. Tailor it to your project:
 
-- `sandbox.base_image`: a imagem que você vai montar no passo 3.
-- `sandbox.postgres`: apague o bloco se os testes não usam banco. Com ele, a sandbox sobe um Postgres vazio em memória e passa ao container `DATABASE_URL` (com o driver psycopg), `REPROMEND_PG_URL` e `REPROMEND_PG_HOST`, `_PORT`, `_USER`, `_PASSWORD` e `_DB`.
-- `sandbox.setup_commands`: o que roda antes dos testes, como migrations e seed. Apague `alembic upgrade head` se você não usa Alembic.
-- `sandbox.env`: variáveis extras para a aplicação durante os testes.
-- `agents[].owner_paths`: os arquivos que o agente pode mudar, relativos à raiz do repositório, como `app/estoque/**`.
-- `agents[].read_only_context`: arquivos de que o módulo depende. O modelo vê só as assinaturas públicas deles.
-- `agents[].test_commands`: `unit` (obrigatório), `contract` (opcional) e `repro_dir`, a pasta em que o agente grava o teste de reprodução.
-- `agents[].lint_command`: opcional. O programa precisa estar na imagem da sandbox.
+- `sandbox.base_image`: the Docker image you will build in Step 3.
+- `sandbox.postgres`: remove this block if your tests do not need a database. When present, the sandbox starts an empty in-memory Postgres container and injects `DATABASE_URL` (`psycopg` driver), `REPROMEND_PG_URL`, and `REPROMEND_PG_HOST`, `_PORT`, `_USER`, `_PASSWORD`, and `_DB`.
+- `sandbox.setup_commands`: commands executed before tests (e.g., migrations and seeds). Remove `alembic upgrade head` if you do not use Alembic.
+- `sandbox.env`: extra environment variables passed to the application container during test runs.
+- `agents[].owner_paths`: files the agent is allowed to read and modify, relative to the repo root (e.g., `app/inventory/**`).
+- `agents[].read_only_context`: files the module depends on. The model only sees their public AST signatures.
+- `agents[].test_commands`: `unit` (required), `contract` (optional), and `repro_dir` (where the agent writes the regression test).
+- `agents[].lint_command`: optional linter command (must be installed inside the sandbox image).
 
-Há um exemplo completo, com Postgres, em [`examples/erp/agent-scope.yaml`](examples/erp/agent-scope.yaml) e um menor, sem banco, em [`examples/demo/agent-scope.yaml`](examples/demo/agent-scope.yaml).
+See [`examples/erp/agent-scope.yaml`](examples/erp/agent-scope.yaml) for a full Postgres example and [`examples/demo/agent-scope.yaml`](examples/demo/agent-scope.yaml) for a minimal database-free setup.
 
-Cada agente aceita `guidance`: regras do projeto que vão para o prompt do teste e do patch (até 30, de até 400 caracteres). Vale pôr ali as regras que já foram quebradas uma vez; [`docs/LICOES.md`](docs/LICOES.md) explica de onde vem o checklist que todo agente já recebe.
+Each agent also accepts `guidance`: up to 30 project-specific rules (up to 400 chars each) injected into test and patch prompts. [`docs/LICOES.md`](docs/LICOES.md) documents the built-in bug-pattern checklist every agent checks automatically.
 
 ```powershell
-repromend validate-config    # confere o agent-scope.yaml da pasta atual (outro arquivo: --path)
+repromend validate-config    # validates agent-scope.yaml in the current directory (or pass --path)
 ```
 
-O daemon relê o `agent-scope.yaml` a cada evento, então mudar o arquivo não exige reiniciar nada.
+The daemon reloads `agent-scope.yaml` on every event, so editing it requires no restart.
 
-### 3. Monte a imagem da sandbox e teste sem o modelo
+### 3. Build the sandbox image and smoke-test without an LLM
 
-A sandbox roda sem internet. Por isso a imagem precisa trazer as dependências da aplicação, o `pytest` e o que mais os comandos usam (como o `ruff`). O código não entra na imagem: a cada ciclo, o ReproMend clona o repositório no commit do incidente e monta o clone em `/workspace`. Um `Dockerfile.sandbox` na raiz da aplicação resolve, como o da demo:
+The sandbox runs with no internet access. Your sandbox image must bundle your application dependencies, `pytest`, and any linters used by your commands (such as `ruff`). Your source code does **not** go into the image: on each run, ReproMend clones your repository at the incident commit and mounts it at `/workspace`. A `Dockerfile.sandbox` at the root of your app is all you need:
 
 ```dockerfile
 FROM python:3.12-slim
@@ -135,84 +140,75 @@ WORKDIR /workspace
 ```
 
 ```powershell
-docker build -f Dockerfile.sandbox -t seu-app-sandbox:dev .
+docker build -f Dockerfile.sandbox -t your-app-sandbox:dev .
 ```
 
-Ponha o nome da imagem em `sandbox.base_image` e monte de novo quando as dependências mudarem.
+Set `sandbox.base_image` to that tag and rebuild whenever dependencies change.
 
-Como a sandbox parte de um commit, o que não foi commitado não entra nela: commite o código e os testes antes de seguir. O `agent-scope.yaml`, não: ele é lido da pasta.
+Because the sandbox clones from a Git commit, uncommitted changes are not visible inside it — commit your code and tests before running. (`agent-scope.yaml` is read from disk and does not need to be committed first.)
 
 ```powershell
-repromend smoke .    # setup, lint, unit e contrato na sandbox, sem chamar o modelo
+repromend smoke .    # runs setup, lint, unit, and contract tests inside the sandbox with no LLM
 ```
 
-O `smoke` roda no `HEAD` e usa o primeiro agente do arquivo (outro: `--agent-name`). Os testes precisam passar no código como ele está: é sobre essa base que o agente prova o bug (RED) e a correção (GREEN). Se o smoke não fica verde, o ciclo também não vai ficar.
+`smoke` tests `HEAD` using the first agent in the file (or `--agent-name`). Your existing test suite must pass on clean code: that baseline is how the agent proves both the bug (RED) and the fix (GREEN).
 
-### 4. Escolha o modelo
+### 4. Choose a model
 
-O ReproMend fala com o modelo pelo [LiteLLM](https://docs.litellm.ai/docs/providers), então serve qualquer provedor que ele suporte. O nome do modelo vai sempre no formato `provedor/modelo`: sem o provedor, a chamada falha e o painel recusa o valor. Sem nada configurado, o padrão é `anthropic/claude-sonnet-5-5`.
+ReproMend talks to models through [LiteLLM](https://docs.litellm.ai/docs/providers), supporting any LiteLLM provider. Always specify models as `provider/model` (default: `anthropic/claude-sonnet-5-5`).
 
-| Onde roda o modelo | Variáveis |
+| Where the model runs | Environment variables |
 | :--- | :--- |
-| API do Gemini (o ciclo foi validado com ele) | `LLM_MODEL=gemini/gemini-3.5-flash` e `GEMINI_API_KEY` |
-| API da Anthropic ou da OpenAI | `LLM_MODEL=anthropic/claude-sonnet-5-5` e `ANTHROPIC_API_KEY`, ou `LLM_MODEL=openai/<modelo>` e `OPENAI_API_KEY` |
-| Outro provedor do LiteLLM | `LLM_MODEL=<provedor>/<modelo>` e a variável de chave que o LiteLLM documenta para ele |
-| Ollama em outra máquina da rede | `LLM_MODEL=ollama_chat/<modelo>` e `LLM_API_BASE=http://<ip>:11434` |
-| Sem modelo (modo manual) | `LLM_MODEL=manual/<nome>`: cada pedido vira um arquivo `.prompt.md` em `<pasta de estado>/llm/<evento>/` e o daemon espera o `.response.json` ao lado |
+| Gemini API (validated end-to-end) | `LLM_MODEL=gemini/gemini-3.5-flash` and `GEMINI_API_KEY` |
+| Anthropic or OpenAI API | `LLM_MODEL=anthropic/claude-sonnet-5-5` and `ANTHROPIC_API_KEY`, or `LLM_MODEL=openai/<model>` and `OPENAI_API_KEY` |
+| Any other LiteLLM provider | `LLM_MODEL=<provider>/<model>` and the provider API key documented by LiteLLM |
+| Ollama on your network | `LLM_MODEL=ollama_chat/<model>` and `LLM_API_BASE=http://<ip>:11434` |
+| No LLM (manual mode) | `LLM_MODEL=manual/<name>`: writes `.prompt.md` files under `<state_dir>/llm/<event>/` and waits for `.response.json` next to them |
 
-Por exemplo, no terminal em que você vai subir o daemon:
+For example, in the terminal where you will run the daemon:
 
 ```powershell
 $env:LLM_MODEL = "gemini/gemini-3.5-flash"
-$env:GEMINI_API_KEY = "<sua chave>"
+$env:GEMINI_API_KEY = "<your-key>"
 ```
 
-Ou deixe as variáveis de lado e salve o modelo e a chave no painel, na aba Conexões.
+Or configure the model and API key directly in the web panel under the **Connections** tab.
 
-Modelos pequenos costumam errar o formato das respostas estruturadas; prefira um modelo forte em código.
+Prefer coding-capable models — very small models frequently fail structured output schemas.
 
-Cada chamada ao modelo tem um limite de 300 s (`REPROMEND_LLM_TIMEOUT_SECONDS`). Se o provedor responder que está sobrecarregado (503), com limite por minuto (429) ou com falha interna (500), o daemon espera e tenta de novo: 10 s, 30 s e 90 s (`REPROMEND_LLM_RETRIES`, `REPROMEND_LLM_RETRY_WAIT_SECONDS`). Cada nova tentativa aparece na linha do tempo do incidente.
+Each LLM call defaults to a 300 s timeout (`REPROMEND_LLM_TIMEOUT_SECONDS`). On transient provider overload (503), rate limits (429), or internal errors (500), the daemon backs off and retries at 10 s, 30 s, and 90 s (`REPROMEND_LLM_RETRIES`, `REPROMEND_LLM_RETRY_WAIT_SECONDS`), logging each retry on the incident timeline.
 
-### 5. Suba o daemon e abra o painel
+### 5. Start the daemon and open the panel
 
-Num terminal com o `.venv` do ReproMend ativo e o Docker rodando:
+With ReproMend's `.venv` active and Docker running:
 
 ```powershell
-$env:REPROMEND_REPO_PATH = "C:\caminho\do\seu-app"
-$env:REPROMEND_STATE_DIR = "$HOME\.repromend\seu-app"
-repromend serve      # 127.0.0.1:8787, painel em http://127.0.0.1:8787/ui
+$env:REPROMEND_REPO_PATH = "C:\path\to\your-app"
+$env:REPROMEND_STATE_DIR = "$HOME\.repromend\your-app"
+repromend serve      # 127.0.0.1:8787, web panel at http://127.0.0.1:8787/ui
 ```
 
-- `REPROMEND_REPO_PATH` é o repositório da aplicação. Defina sempre: o padrão, `/workspace/repo`, é o caminho de dentro de um container. O daemon lê o `agent-scope.yaml` da raiz dele (outro arquivo: `REPROMEND_SCOPE_FILE`).
-- `REPROMEND_STATE_DIR` é onde ficam incidentes, rascunhos de PR, memória dos agentes e o que você salva no painel. Sem ela, é a pasta `.repromend` dentro da pasta em que você rodou o comando. Use sempre a mesma: o `repromend replay` lê dela, e é por ela que o daemon retoma incidentes depois de reiniciar.
-- `repromend serve --port 9000` troca a porta. Aí a aplicação precisa de `REPROMEND_DAEMON_URL` apontando para ela (passo 6).
+- `REPROMEND_REPO_PATH`: path to your target application repository (always set this when running on the host; the default `/workspace/repo` is for container deployments). Override `agent-scope.yaml` location with `REPROMEND_SCOPE_FILE`.
+- `REPROMEND_STATE_DIR`: stores incidents, PR drafts, learned module memories, and panel settings (defaults to `.repromend` in the current working directory). Keep a consistent path so `repromend replay` and automatic crash recovery find your state.
+- `repromend serve --port 9000` changes the listening port (update `REPROMEND_DAEMON_URL` in Step 6 accordingly).
 
-Para conferir que o daemon está no ar: `Invoke-RestMethod http://127.0.0.1:8787/health` responde `status: ok`.
+Health check: `Invoke-RestMethod http://127.0.0.1:8787/health` returns `status: ok`.
 
-Por padrão o daemon escuta só em `127.0.0.1` e, sem token, só atende a própria máquina. Para aceitar eventos de outro host ou container, defina um token (mínimo 16 caracteres) no daemon e na aplicação:
+By default the daemon binds to `127.0.0.1` and serves loopback requests only. To accept events from another host or container, set a shared token (minimum 16 characters) on both the daemon and your app:
 
 ```powershell
 $env:REPROMEND_TOKEN = python -c "import secrets; print(secrets.token_urlsafe(32))"
-repromend serve --host 0.0.0.0                # recusa subir em 0.0.0.0 sem REPROMEND_TOKEN
+repromend serve --host 0.0.0.0                # refuses to bind to 0.0.0.0 without REPROMEND_TOKEN
 ```
 
-Com token, o painel pede o valor uma vez por aba.
+When a token is configured, the web panel prompts for it once per browser tab. Settings saved in the **Connections** tab override environment variables and are stored in `settings.json` inside `REPROMEND_STATE_DIR` (outside Git), with secrets masked to their last 4 characters.
 
-O painel tem duas abas:
+### 6. Plug the SDK into your ASGI app (FastAPI/Starlette)
 
-- **Incidentes:** cada erro com a linha do tempo do ciclo RED/GREEN. O item "Atividade ao vivo" mostra o último passo de cada incidente.
-- **Conexões:** o modelo (LLM), o GitHub e os alertas, cada um com um botão de teste, e o passo a passo para plugar o SDK na sua aplicação, com o aviso de quando o último evento chegou.
-
-No topo fica a faixa de status, sempre visível: daemon no ar, ciclos rodando e na fila, Docker, modelo, PRs, alertas e últimos eventos.
-
-O que você salva em Conexões vale mais que as variáveis de ambiente. Fica em `settings.json`, na pasta de estado, fora do repositório e do Git. As chaves nunca voltam para o navegador; o painel mostra só os 4 últimos caracteres.
-
-### 6. Plugue o SDK na aplicação (FastAPI/ASGI)
-
-Instale o SDK no mesmo ambiente Python que roda a aplicação, a partir da pasta em que você clonou o ReproMend:
+Install the SDK into your application's Python environment:
 
 ```powershell
-pip install "C:\caminho\do\repromend[sdk]"
+pip install "C:\path\to\repromend[sdk]"
 ```
 
 ```python
@@ -222,159 +218,127 @@ from repromend.sdk.middleware import ReproMendMiddleware
 app = FastAPI()
 app.add_middleware(
     ReproMendMiddleware,
-    redact_fields=["cpf", "cnpj", "senha", "token_acesso"],
+    redact_fields=["ssn", "tax_id", "password", "access_token"],
 )
 ```
 
-Suba a aplicação a partir da raiz do repositório, com o SDK ligado:
+Start your application from its repository root with the SDK enabled:
 
 ```powershell
-cd C:\caminho\do\seu-app
+cd C:\path\to\your-app
 $env:REPROMEND_ENABLED = "true"
 $env:REPROMEND_COMMIT_SHA = git rev-parse HEAD
 uvicorn app.main:app --port 8000
 ```
 
-- O middleware só age com `REPROMEND_ENABLED=true`. Use em desenvolvimento ou *staging*: o evento leva o stack trace e a requisição (já redigida).
-- `REPROMEND_COMMIT_SHA` é o commit que a aplicação está rodando; a sandbox reproduz o erro nele. Sem a variável, vale o `HEAD` do repositório na hora do ciclo.
-- `REPROMEND_DAEMON_URL` é o endereço do daemon. O padrão, `http://127.0.0.1:8787/events`, serve quando o daemon roda na mesma máquina; defina a variável só se ele estiver noutro endereço. Prefira um IP a `localhost`: no Windows, `localhost` pode tentar o IPv6 antes e atrasar a conexão, e o SDK desiste do envio se o daemon não responde em 2 s. Quando o envio falha, o SDK registra um aviso no log da aplicação (logger `repromend.sdk`), sem afetar a resposta.
-- `REPROMEND_TOKEN` é o mesmo token do daemon, se você definiu um.
-- O SDK calcula o caminho dos arquivos do stack trace a partir da pasta em que a aplicação roda, e é esse caminho que precisa casar com `owner_paths`. Se a aplicação não roda da raiz do repositório, passe `app_root=r"C:\caminho\do\seu-app"` ao middleware.
+- The middleware is inert unless `REPROMEND_ENABLED=true`. Recommended for development and staging environments (events carry stack traces and redacted request context).
+- `REPROMEND_COMMIT_SHA` pins the exact commit running in your app so the sandbox reproduces against it (falls back to `HEAD`).
+- `REPROMEND_DAEMON_URL` defaults to `http://127.0.0.1:8787/events`. Prefer `127.0.0.1` over `localhost` on Windows to avoid IPv6 lookup delays (the SDK times out after 2 s and logs a warning to `repromend.sdk` without impacting the HTTP response).
+- `REPROMEND_TOKEN` must match the daemon's token when set.
+- If your app does not start from the repository root, pass `app_root=r"C:\path\to\your-app"` to `ReproMendMiddleware` so stack-trace relative paths match `owner_paths`.
 
-O middleware também aceita esses valores como argumentos (`daemon_url`, `token`, `commit_sha`, `enabled`, `environment`).
+### 7. Your first incident
 
-### 7. O primeiro incidente
+Trigger an unhandled exception in a route covered by an agent's `owner_paths`. Your app returns HTTP 500 as usual while the incident appears live in the panel. The agent builds the module context, prompts the model for a failing reproduction test (RED), then iterates on a fix until lint, reproduction, unit, and contract tests all pass (GREEN). Finally, it opens a GitHub PR (Step 8) or writes a local draft to `<state_dir>\pr_drafts\`, recording the learned invariant in `<state_dir>\memory\<agent>.md`.
 
-Provoque um erro não tratado numa rota cujo código está em `owner_paths` de um agente. A aplicação responde 500 normalmente, e o incidente aparece no painel. O agente monta o contexto do módulo, pede ao modelo um teste que reproduz o erro (RED) e depois a correção, que só passa se lint, reprodução, unit e contrato ficarem verdes (GREEN). No fim sai o PR (passo 8) ou o rascunho dele em `<pasta de estado>\pr_drafts\`, e o invariante aprendido vai para `<pasta de estado>\memory\<agente>.md`.
+### 8. Open Pull Requests on GitHub
 
-Se nada aparece no painel:
-
-- A aba Conexões diz quando chegou o último evento. Se nunca chegou, confira `REPROMEND_ENABLED`, `REPROMEND_DAEMON_URL` e o token no terminal da aplicação. O log do daemon mostra cada `POST /events` recebido.
-- O agente é escolhido pelo último arquivo da sua aplicação no stack trace. Se ele não casa com nenhum `owner_paths`, o daemon ignora o erro (a não ser que seja falha de terceiros, passo 9).
-- O mesmo erro (mesmo tipo, arquivo e função) é ignorado durante o `cooldown_minutes` do agente depois da primeira vez.
-
-### 8. Abra PRs no GitHub
-
-Sem GitHub configurado, a correção sai como rascunho local em `<pasta de estado>\pr_drafts\`. Para abrir o PR de verdade, preencha o GitHub na aba Conexões ou defina, antes de `repromend serve`:
+Without GitHub credentials, validated fixes are saved locally under `<state_dir>\pr_drafts\`. To open real PRs, configure GitHub in the panel's **Connections** tab or export before `repromend serve`:
 
 ```powershell
 $env:GITHUB_TOKEN = "<token>"
-$env:GITHUB_REPO = "seu-usuario/seu-app"
-$env:GITHUB_BASE_BRANCH = "main"    # padrão: main
+$env:GITHUB_REPO = "your-org/your-app"
+$env:GITHUB_BASE_BRANCH = "main"    # default: main
 ```
 
-- O token precisa de acesso ao repositório com escrita em conteúdo e em Pull Requests: num token *fine-grained*, as permissões **Contents** e **Pull requests** em *Read and write*; num token clássico, o escopo `repo`.
-- A branch `repromend/<agente>/...` nasce da branch base no GitHub, e a correção entra nela por commits da API. Então a branch base no GitHub precisa ter o código do incidente: faça push antes.
-- Se o GitHub falhar (token sem permissão, fora do ar), a correção não se perde: vira rascunho, e a linha do tempo diz por quê.
-- `REPROMEND_PR_DRY_RUN=true` força o rascunho mesmo com o GitHub configurado.
+- Fine-grained tokens require **Contents** and **Pull requests** (*Read and write*); classic tokens require the `repo` scope.
+- Push your base branch commit to GitHub beforehand so the API can branch `repromend/<agent>/...` from it.
+- If the GitHub API fails, the validated fix is never lost: ReproMend falls back to saving a local draft and logs the reason on the timeline.
+- `REPROMEND_PR_DRY_RUN=true` forces local drafts even when GitHub credentials are configured.
 
-### 9. Falhas de terceiros e alertas
+### 9. Third-party outages and webhook alerts
 
-Antes de acionar um agente, o daemon faz uma triagem. Se o erro vem de um serviço de terceiros, não há o que corrigir no código: o incidente fica como **externo** no painel, com o diagnóstico e o que fazer, e nenhum modelo, sandbox ou PR é usado. As regras prontas reconhecem:
+Before waking an agent, the daemon triages the exception. If it originates from an external service outage, there is no code bug to fix: the incident is marked **external** with a diagnosis and recommended action, using zero LLM calls or sandbox containers. Built-in rules detect:
 
-- timeout e conexão recusada ou sem DNS (`httpx`, `requests`, `aiohttp`);
-- respostas HTTP 429 (limite de requisições), 401/403 (acesso recusado) e 500/502/503/504;
-- banco inacessível (`psycopg`, `asyncpg`, SQLAlchemy), com orientação específica para o Supabase, que pausa projetos gratuitos sem uso.
+- HTTP client timeouts, connection refusals, and DNS failures (`httpx`, `requests`, `aiohttp`);
+- HTTP 429 rate limits, 401/403 auth rejections, and 500/502/503/504 upstream errors;
+- unreachable databases (`psycopg`, `asyncpg`, SQLAlchemy), including guidance for paused free-tier Supabase projects.
 
-Declare os seus serviços no `agent-scope.yaml` para dar nome a eles e dizer o que fazer:
+You can also declare custom services in `agent-scope.yaml`:
 
 ```yaml
 external_services:
-  - name: "API do painel do recebedor"
-    hosts: ["*.recebedor.com.br"]          # com só hosts, vale para timeout, 429, 5xx...
-    action: "Ligar para o suporte do recebedor e pedir a liberação do acesso."
-  - name: "Recebedor (cota diária)"
-    message_contains: ["limite diário"]     # ou exception_types: ["httpx.ReadTimeout"]
-    action: "Pedir aumento da cota ao suporte."
+  - name: "Payment Gateway API"
+    hosts: ["*.gateway.example.com"]
+    action: "Check gateway status page and contact provider support."
+  - name: "Gateway (daily quota)"
+    message_contains: ["daily quota exceeded"]
+    action: "Request a quota increase from the provider."
 ```
 
-A triagem roda antes da escolha do agente: uma falha externa no cliente HTTP ou na sessão do banco é avisada mesmo que nenhum agente cuide daquele arquivo. Cada serviço gera um aviso por cooldown, por mais vezes que a falha se repita. Para desligar as regras prontas e ficar só com as suas, use `builtin_external_rules: false`.
-
-Para receber os avisos, aponte `REPROMEND_ALERT_WEBHOOK_URL` para um receptor (n8n, Make, Zapier ou um sistema seu, que podem repassar para WhatsApp, Telegram ou e-mail), ou preencha os alertas na aba Conexões. O daemon faz um `POST` com JSON a cada desfecho: `external`, `fixed`, `not_fixed` ou `error`. O campo `text` já vem pronto para mensagem, `action` diz o que fazer e `panel_url` abre o incidente (com `REPROMEND_PUBLIC_URL`). Com `REPROMEND_ALERT_TOKEN`, o pedido leva `Authorization: Bearer <token>`. Para conferir o receptor:
+To receive notifications (via n8n, Make, Zapier, Slack/Telegram bridges, or your own webhook), configure `REPROMEND_ALERT_WEBHOOK_URL` (and optional `REPROMEND_ALERT_TOKEN` for `Authorization: Bearer <token>`) and test with:
 
 ```powershell
-repromend alert-test   # envia um alerta de exemplo para REPROMEND_ALERT_WEBHOOK_URL
+repromend alert-test
 ```
 
-O `alert-test` lê só as variáveis de ambiente; o que foi salvo no painel se testa pelo botão da aba Conexões.
-
-### Outros comandos
+### Other commands
 
 ```powershell
-repromend replay <event_id>     # reexecuta um incidente salvo, ou passe o caminho do .json em <pasta de estado>\events\
+repromend replay <event_id>     # re-runs a saved incident locally in your terminal (pass --open-pr to open a real PR)
+repromend audit-pr --base main --head HEAD   # proactively audits PR changes per module before merge
 ```
 
-O `replay` roda o ciclo no próprio terminal, sem o daemon. Ele usa `REPROMEND_REPO_PATH` e `REPROMEND_STATE_DIR` (ou `--repo-path` e `--state-dir`), lê o `agent-scope.yaml` da raiz do repositório (outro: `--scope-file`) e só conhece as variáveis de ambiente: modelo (`LLM_MODEL` ou `--model`), chave do provedor e `GITHUB_*`. O que foi salvo no painel não vale para ele. Por padrão, o resultado vira rascunho; `--open-pr` abre o PR. Ele respeita a triagem; `--skip-triage` roda o ciclo mesmo numa falha externa.
+Re-running an incident with `--open-pr` never fails on "branch already exists": if its PR is still open and touches a subset of the new patch's files, it updates that PR in place; otherwise it opens a new suffixed branch (`-2`, `-3`, ...) and leaves a note on the superseded open PR.
 
-Rodar o mesmo incidente de novo com PR real não falha por "branch já existe": se o PR dele ainda está aberto e só mexe em arquivos que a correção nova também traz, ele recebe os commits novos. Senão (PR fechado, mergeado ou com outros arquivos), sai um PR novo numa branch com sufixo (`-2`, `-3`...), e o PR antigo que ainda estava aberto ganha um comentário apontando o novo.
+See [`.env.example`](.env.example) for the complete list of environment variables.
 
-Todas as variáveis, com os valores padrão, estão em [`.env.example`](.env.example).
+### Running the daemon in Docker Compose
 
-### Daemon em container
-
-O [`Dockerfile`](Dockerfile) da raiz e [`examples/erp/docker-compose.override.yml`](examples/erp/docker-compose.override.yml) sobem o daemon num container, ao lado da sua aplicação no Docker Compose. O daemon cria a sandbox pelo Docker do host (`/var/run/docker.sock`), e o SDK da aplicação fala com ele pela rede do compose (`http://repromend-daemon:8787/events`).
-
-1. Deixe o ReproMend numa pasta vizinha à da aplicação (`../repromend`, que é o `build` do override) e copie o override para a raiz da aplicação, ao lado do `docker-compose.yml` dela. O override monta a raiz da aplicação em `/workspace/repo` (só leitura) e acrescenta ao serviço `erp-api` as variáveis do SDK: troque esse nome pelo do serviço da sua API.
-2. No `.env` da aplicação (o Compose lê esse arquivo; o ReproMend, não), defina pelo menos `REPROMEND_TOKEN`, `LLM_MODEL` e a chave do provedor (`GEMINI_API_KEY`, `ANTHROPIC_API_KEY` ou `OPENAI_API_KEY`). `GIT_SHA` é o commit que a aplicação roda (`git rev-parse HEAD`); sem ele, a sandbox usa o `HEAD`.
-3. Construa a imagem da sandbox no Docker do host (o `base_image` do `agent-scope.yaml`): é ele que cria os containers da validação.
-4. Suba e confira a sandbox de dentro do container do daemon:
+The root [`Dockerfile`](Dockerfile) and [`examples/erp/docker-compose.override.yml`](examples/erp/docker-compose.override.yml) run the daemon alongside your application in Docker Compose, spawning sandboxes via the host Docker socket (`/var/run/docker.sock`):
 
 ```powershell
 docker compose up -d --build
-docker compose exec repromend-daemon repromend smoke /workspace/repo   # lint, unit e contrato verdes
+docker compose exec repromend-daemon repromend smoke /workspace/repo
 ```
 
-O painel fica em http://127.0.0.1:8787/ui, só para a própria máquina.
-
-**A pasta dos clones (`REPROMEND_WORK_DIR`).** Cada validação clona o repositório numa pasta nova e monta essa pasta no container da aplicação. Quem monta é o Docker do host, que procura o caminho no host, e não dentro do container do daemon. Por isso o override monta `REPROMEND_WORK_DIR` (padrão `/tmp/repromend-work`) no mesmo caminho dos dois lados. Use sempre um caminho Linux absoluto: num host Linux, ele é uma pasta da máquina; no Docker Desktop (Windows ou macOS), fica dentro da máquina virtual do Docker, e você não precisa criá-la. Sem essa pasta compartilhada, a sandbox recebe `/workspace` vazio e o ciclo para com um erro que cita `REPROMEND_WORK_DIR`. Rodando o daemon direto na máquina, deixe a variável vazia.
-
-O repositório montado tem outro dono no container (num host Linux, o seu usuário; o daemon roda como root), e o git recusa clonar repositório de outro usuário. A imagem já confia nas pastas montadas (`safe.directory`), então o clone funciona com o `:ro`. A aplicação na sandbox roda com o usuário do daemon, que aqui é root, mas continua sem capabilities e com `no-new-privileges`.
-
-**Estado e modo manual.** `REPROMEND_STATE_DIR` é `/app/.repromend`, dentro do container: incidentes, rascunhos de PR, memória dos agentes e o que você salvou no painel somem com `docker compose down` (um `restart` mantém). Para guardar, monte um volume em `/app/.repromend`. No modo manual (`LLM_MODEL=manual/...`), os pedidos ao modelo ficam nessa pasta; entregue as respostas com `docker compose cp`, por exemplo, na demo:
-
-```powershell
-docker compose exec repromend-daemon ls /app/.repromend/llm   # o id do evento
-docker compose cp ../repromend/examples/demo/manual-answers/01-ReproTestProposal.response.json repromend-daemon:/app/.repromend/llm/<id do evento>/
-```
+When running the daemon inside a container, mount `REPROMEND_WORK_DIR` (e.g., `/tmp/repromend-work`) at the **exact same absolute Linux path** on both the host and the daemon container so the host Docker daemon can mount sandbox clones into `/workspace`. Persist `/app/.repromend` with a volume if you want incidents, memories, and panel settings to survive `docker compose down`.
 
 ---
 
-## Segurança
+## Security
 
-- O daemon recebe stack traces e mostra código no painel: mantenha-o em `127.0.0.1` ou protegido por `REPROMEND_TOKEN`, numa rede confiável.
-- O código do módulo afetado vai para o modelo que você configurar. Se o código não pode sair da sua rede, use um modelo local (Ollama) ou o modo manual.
-- Nenhuma correção é aplicada sozinha: tudo chega como Pull Request para revisão humana.
-- URLs nas mensagens de erro saem do SDK sem query string nem usuário e senha (onde costumam ficar chaves de API). Os alertas levam a mensagem do erro e o local, nunca o corpo da requisição.
-- Os dados do erro vêm de quem usou a aplicação e podem tentar manipular o modelo. Eles chegam ao prompt marcados como dado externo (com marcadores que o atacante não consegue adivinhar), sem cabeçalhos e com o corpo cortado. Texto com cara de instrução vira um aviso no PR, pedindo revisão redobrada. No PR, o que veio do erro ou do modelo não vira link, imagem nem menção.
-- Antes de sair no alerta, e-mail, CPF, CNPJ, cartão, telefone e IP viram marcadores (`[email]`, `[cpf]`...). `REPROMEND_ALERT_DETAIL=minimal` tira a mensagem do erro do alerta; `full` desliga o mascaramento.
-- Na sandbox, nada roda como root: a aplicação usa o seu usuário, e o Postgres, o usuário `postgres`. Os dois containers rodam sem capabilities e com `no-new-privileges`. Com o daemon em container, a aplicação usa o usuário do daemon, root (veja "Daemon em container").
+- Keep the daemon bound to `127.0.0.1` or protected by `REPROMEND_TOKEN` on a trusted network — it receives stack traces and displays module code in the panel.
+- Affected module code is sent to your configured LLM provider. If source code cannot leave your network, use a local Ollama model or manual mode.
+- **No fix is ever auto-merged:** every output is delivered as a Pull Request (or local draft) for human review.
+- Query strings and URL credentials are stripped by the SDK before leaving the app. Alerts never include request bodies and mask common PII patterns (`REPROMEND_ALERT_DETAIL=masked` by default, or `minimal` to omit error messages completely).
+- Exception messages and request payloads are untrusted external input: they enter prompts inside randomized nonce-delimited tags with headers stripped and bodies truncated. Prompt-injection patterns trigger a warning banner on the PR, and untrusted text in PR descriptions/comments is escaped so it cannot render links, images, HTML, or `@mentions`.
+- Sandbox containers run unprivileged (`cap_drop=ALL`, `no-new-privileges`, `internal=True` network, host UID/GID on POSIX).
 
-Mais detalhes e como reportar falhas em [SECURITY.md](SECURITY.md).
+See [SECURITY.md](SECURITY.md) for full details and vulnerability reporting instructions.
 
-## Limitações conhecidas
+## Known limitations
 
-- Só Python, com aplicações ASGI (FastAPI/Starlette) e testes em `pytest`.
-- O contexto enviado ao modelo é lido da cópia de trabalho do repositório, não do `commit_sha` do incidente; a sandbox, sim, roda no commit do incidente.
-- Os ciclos de correção rodam um de cada vez (`REPROMEND_MAX_CONCURRENT_JOBS`, padrão 1), sem fila externa. Se o daemon reiniciar, ele retoma do começo os incidentes das últimas 24 h que ficaram sem desfecho (`REPROMEND_RESUME_ON_START`, `REPROMEND_RESUME_MAX_AGE_HOURS`). Um ciclo interrompido no meio pode, então, chamar o modelo de novo. Depois de duas interrupções no mesmo incidente, ele desiste e marca erro.
-- A prova do RED lê a saída do pytest e ignora o que o teste imprime. Mesmo assim, o teste roda na sandbox e, de propósito, consegue forjar essa saída: quem fecha essa porta é a revisão humana do PR.
-- A proteção contra *prompt injection* reduz o risco, mas não o elimina: um patch influenciado por dados da requisição só é barrado na revisão humana do PR.
-- O mascaramento de dados pessoais reconhece formatos comuns (principalmente brasileiros). Nomes e endereços passam: para não arriscar, use `REPROMEND_ALERT_DETAIL=minimal`.
+- Currently supports Python ASGI applications (FastAPI/Starlette) with `pytest` suites.
+- Module context sent to the LLM is read from the repository working tree, whereas sandbox validation clones the exact `commit_sha` (or `head_sha` in proactive mode).
+- Healing jobs run with bounded local concurrency (`REPROMEND_MAX_CONCURRENT_JOBS`, default `1`) without an external queue broker. Unfinished incidents from the last 24 h resume on daemon restart up to twice before marking an error.
+- RED verification inspects pytest's failure summary rather than arbitrary stdout, but because generated tests execute inside the sandbox, human review of the generated test and patch in the PR remains the final security boundary.
 
 ---
 
-## Documentação e Roadmaps
+## Documentation & Roadmaps (Portuguese)
 
-- [Visão do Produto e Comparativo de Mercado](docs/VISION_AND_MARKET.md)
-- [Arquitetura Técnica (v0.2)](docs/ARCHITECTURE.md)
-- [Benchmark no ERP Piloto (5 Cases)](docs/ERP_BENCHMARK_CASES.md)
-- [Padrões de bug que o agente confere: checklist e regras por projeto](docs/LICOES.md)
-- [Painel: como abrir e o que se configura nele](docs/panel.md)
-- [Roadmap Master e Índice de Etapas Posteriores](docs/ROADMAP.md)
+- [Product Vision & Market Comparison](docs/VISION_AND_MARKET.md)
+- [Technical Architecture (v0.2)](docs/ARCHITECTURE.md)
+- [Pilot ERP Benchmark (5 Cases)](docs/ERP_BENCHMARK_CASES.md)
+- [Bug-Pattern Checklist & Project Guidance](docs/LICOES.md)
+- [Web Panel Guide](docs/panel.md)
+- [Master Roadmap & Future Stages](docs/ROADMAP.md)
 
 ---
 
-## Autor e Licença
+## Author & License
 
-Criado e mantido por **Vitor Alberto Boarreto** — [@Boarreto](https://github.com/Boarreto).
+Created and maintained by **Vitor Alberto Boarreto** — [@Boarreto](https://github.com/Boarreto).
 
-Distribuído sob a licença **MIT**. Consulte o arquivo [LICENSE](LICENSE) para mais detalhes.
+Distributed under the **MIT** License. See [LICENSE](LICENSE) for details.
