@@ -8,6 +8,7 @@ from fastapi.testclient import TestClient
 from repromend.daemon import api
 from repromend.daemon.orchestrator.loop import (
     HealingOrchestrator,
+    HealingOutcome,
     PatchProposal,
     ReproTestProposal,
 )
@@ -181,3 +182,60 @@ def test_orchestrator_reports_each_step(tmp_path: Path, monkeypatch: pytest.Monk
     red = steps[4][1]
     assert red["phase"] == "red" and red["failed_stage"] == "repro"
     assert red["executions"][0]["output_tail"] == "E       ZeroDivisionError: division by zero"
+
+
+# --- Rodar de novo pelo painel ---
+
+PANEL = {"X-ReproMend-Panel": "1"}
+
+
+def _finished(client: TestClient, monkeypatch: pytest.MonkeyPatch) -> list[str]:
+    """Incidente salvo com desfecho e com uma troca do modo manual; captura os ciclos."""
+    store: EventStore = api.event_store
+    store.save_event(_event())
+    store.append_progress("evt1", "received", {"agent": "estoque-guardian"})
+    store.save_outcome(
+        "evt1",
+        "estoque-guardian",
+        HealingOutcome(status="max_iterations_exceeded", iterations_used=3),
+    )
+    (store.llm_dir / "evt1").mkdir(parents=True)
+    (store.llm_dir / "evt1" / "01-ReproTestProposal.response.json").write_text("{}")
+    started: list[str] = []
+    monkeypatch.setattr(api, "_run_healing_job", lambda event: started.append(event.event_id))
+    return started
+
+
+def test_replay_runs_the_cycle_again(client: TestClient, monkeypatch: pytest.MonkeyPatch) -> None:
+    started = _finished(client, monkeypatch)
+
+    response = client.post("/api/incidents/evt1/replay", headers=PANEL)
+
+    assert response.status_code == 202, response.text
+    assert started == ["evt1"]
+    detail = client.get("/api/incidents/evt1").json()
+    assert detail["status"] == "running"
+    assert detail["outcome"] is None
+    assert detail["llm"] == []  # o modo manual não reaproveita a resposta da rodada anterior
+    assert [p["step"] for p in detail["progress"]][-2:] == ["replay", "received"]
+    assert list((api.event_store.outcomes_dir / "replaced").glob("evt1-*.json"))
+
+
+def test_replay_refuses_a_running_cycle(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    started = _finished(client, monkeypatch)
+    assert client.post("/api/incidents/evt1/replay", headers=PANEL).status_code == 202
+
+    assert client.post("/api/incidents/evt1/replay", headers=PANEL).status_code == 409
+    assert started == ["evt1"]
+
+
+def test_replay_needs_the_panel_header_and_a_known_incident(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    started = _finished(client, monkeypatch)
+
+    assert client.post("/api/incidents/evt1/replay").status_code == 403
+    assert client.post("/api/incidents/nope/replay", headers=PANEL).status_code == 404
+    assert started == []

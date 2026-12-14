@@ -54,6 +54,10 @@ if _TOKEN_PROBLEM:
 
 # Recebem eventos (custam LLM e containers) ou expõem código e stack traces.
 PROTECTED = [Depends(require_access)]
+# Ações do painel: além do acesso, o cabeçalho do painel (anti-CSRF).
+PANEL_ACTION = [Depends(require_access), Depends(require_panel_request)]
+# Dois cliques em "Rodar de novo" ao mesmo tempo não podem iniciar dois ciclos.
+_replay_lock = threading.Lock()
 
 # Retomar no início os incidentes que um reinício deixou pela metade (a fila é em memória).
 RESUME_ON_START = os.getenv("REPROMEND_RESUME_ON_START", "true").lower() != "false"
@@ -409,9 +413,37 @@ def api_incident(event_id: str) -> dict[str, Any]:
     return detail
 
 
+@app.post("/api/incidents/{event_id}/replay", status_code=202, dependencies=PANEL_ACTION)
+def api_replay(event_id: str, background_tasks: BackgroundTasks) -> dict[str, str]:
+    """Roda o ciclo de novo num incidente salvo (por exemplo, um que parou com o modelo
+    sobrecarregado). Ignora o cooldown: foi pedido por alguém no painel."""
+    if not event_store.has_event(event_id):
+        raise HTTPException(status_code=404, detail="Incidente não encontrado")
+    with _replay_lock:
+        if event_store.is_running(event_id):
+            raise HTTPException(
+                status_code=409, detail="O ciclo deste incidente ainda está rodando"
+            )
+        event = event_store.load_event(event_id)
+        config = load_scope_config(SCOPE_FILE)
+        if triage_event(event, config) is not None:
+            raise HTTPException(
+                status_code=422,
+                detail="Falha de serviço externo: não há o que corrigir no código",
+            )
+        agent = match_agent_for_file(event.culprit_file, config)
+        if agent is None:
+            raise HTTPException(
+                status_code=422, detail="O arquivo do erro não pertence a nenhum agente"
+            )
+        event_store.start_replay(event_id)
+        event_store.append_progress(event_id, "received", {"agent": agent.name})
+    background_tasks.add_task(_run_healing_job, event)
+    return {"status": "queued", "agent": agent.name, "event_id": event_id}
+
+
 # --- Painel: status ao vivo e conexões ---
 
-PANEL_ACTION = [Depends(require_access), Depends(require_panel_request)]
 _docker_cache: dict[str, Any] = {"at": 0.0, "value": None}
 DOCKER_CACHE_SECONDS = 10
 

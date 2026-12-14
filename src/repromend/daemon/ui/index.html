@@ -5,37 +5,68 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>ReproMend · painel</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet"
+    href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600&family=Plus+Jakarta+Sans:wght@400;500;600;700&family=Space+Grotesk:wght@500;600;700&display=swap">
   <style>
+    /* Design system "Kintsugi Lab": vermelho = quebrou (fracture), verde = consertado
+       (mend), dourado = atenção, ciano = em andamento. Sem bordas coloridas de destaque:
+       a cor fica no texto, no ponto e no fundo suave. */
     :root {
-      --bg: #f6f7f9;
-      --panel: #ffffff;
-      --ink: #1c2330;
-      --muted: #5d6879;
-      --line: #e1e5eb;
-      --accent: #2f5bd3;
-      --ok: #1f8a4c;
-      --bad: #c4372c;
-      --warn: #b26b00;
-      --run: #2f5bd3;
-      --code-bg: #f1f3f6;
-      --sel: #eaf0ff;
+      color-scheme: dark;
+      --rm-bg-canvas: #090B0E;
+      --rm-bg-surface-1: #10141A;
+      --rm-bg-surface-2: #161C24;
+      --rm-bg-surface-3: #1D2530;
+      --rm-border-hairline: rgba(255, 255, 255, 0.08);
+      --rm-border-active: rgba(255, 255, 255, 0.16);
+      --rm-text-primary: #EEF2F7;
+      --rm-text-secondary: #94A3B8;
+      --rm-text-muted: #64748B;
+      --rm-fracture: #FF4D5E;
+      --rm-mend: #16E0A0;
+      --rm-gold: #F5B841;
+      --rm-cyan: #38BDF8;
+      --rm-font-display: 'Space Grotesk', system-ui, sans-serif;
+      --rm-font-sans: 'Plus Jakarta Sans', system-ui, sans-serif;
+      --rm-font-mono: 'JetBrains Mono', ui-monospace, monospace;
+      --rm-radius-sm: 6px;
+      --rm-radius-md: 10px;
+      --rm-radius-lg: 14px;
+      --rm-shadow-card: 0 8px 24px rgba(0, 0, 0, 0.32);
+
+      /* Nomes que o resto do CSS usa. */
+      --bg: var(--rm-bg-canvas);
+      --panel: var(--rm-bg-surface-1);
+      --ink: var(--rm-text-primary);
+      --muted: var(--rm-text-secondary);
+      --line: var(--rm-border-hairline);
+      --accent: var(--rm-cyan);
+      --ok: var(--rm-mend);
+      --bad: var(--rm-fracture);
+      --warn: var(--rm-gold);
+      --run: var(--rm-cyan);
+      --code-bg: var(--rm-bg-canvas);
+      --sel: var(--rm-bg-surface-3);
     }
 
-    @media (prefers-color-scheme: dark) {
-      :root {
-        --bg: #12151b;
-        --panel: #1a1f27;
-        --ink: #e6e9ef;
-        --muted: #98a2b3;
-        --line: #2a313c;
-        --accent: #7aa2ff;
-        --ok: #4cc283;
-        --bad: #ff7a6e;
-        --warn: #f0b44c;
-        --run: #7aa2ff;
-        --code-bg: #11151b;
-        --sel: #222b3d;
-      }
+    [data-theme="light"] {
+      color-scheme: light;
+      --rm-bg-canvas: #F4F6F9;
+      --rm-bg-surface-1: #FFFFFF;
+      --rm-bg-surface-2: #F8FAFC;
+      --rm-bg-surface-3: #EDF2F7;
+      --rm-border-hairline: rgba(15, 23, 42, 0.10);
+      --rm-border-active: rgba(15, 23, 42, 0.22);
+      --rm-text-primary: #0F172A;
+      --rm-text-secondary: #475569;
+      --rm-text-muted: #64748B;
+      --rm-fracture: #E11D48;
+      --rm-mend: #059669;
+      --rm-gold: #B45309;
+      --rm-cyan: #0284C7;
+      --rm-shadow-card: 0 4px 16px rgba(15, 23, 42, 0.06);
     }
 
     * {
@@ -44,45 +75,193 @@
 
     body {
       margin: 0;
-      font: 14px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif;
-      background: var(--bg);
+      font: 14px/1.5 var(--rm-font-sans);
+      -webkit-font-smoothing: antialiased;
+      background-color: var(--bg);
+      background-image: radial-gradient(var(--rm-border-hairline) 1px, transparent 1px);
+      background-size: 20px 20px;
       color: var(--ink);
-      display: flex;
-      flex-direction: column;
+      display: grid;
+      grid-template-columns: 228px minmax(0, 1fr);
       height: 100vh;
     }
 
-    header {
+    .sidebar {
+      background: var(--panel);
+      border-right: 1px solid var(--line);
+      display: flex;
+      flex-direction: column;
+      padding: 18px 12px 14px;
+      gap: 18px;
+      min-height: 0;
+    }
+
+    .brand {
       display: flex;
       align-items: center;
-      gap: 16px;
-      padding: 12px 20px;
-      border-bottom: 1px solid var(--line);
-      background: var(--panel);
+      gap: 10px;
+      padding: 0 8px;
     }
 
-    header h1 {
-      font-size: 16px;
-      margin: 0;
-      white-space: nowrap;
-      letter-spacing: -.01em;
+    .brand-mark {
+      width: 30px;
+      height: 30px;
+      border-radius: 8px;
+      background: var(--rm-bg-surface-3);
+      display: grid;
+      place-items: center;
     }
 
-    header h1 span {
-      color: var(--muted);
-      font-weight: 400;
+    .brand-mark svg {
+      width: 22px;
+      height: auto;
+      image-rendering: pixelated;
     }
 
-    header .meta {
-      color: var(--muted);
-      font-size: 12px;
+    .brand-mark .legs-b {
+      display: none;
+    }
+
+    .brand-name {
+      font: 700 17px var(--rm-font-display);
+      letter-spacing: -.02em;
+    }
+
+    .brand-version {
+      margin-left: auto;
+      font: 500 11px var(--rm-font-mono);
+      color: var(--rm-mend);
+      background: color-mix(in srgb, var(--rm-mend) 12%, transparent);
+      padding: 2px 7px;
+      border-radius: 999px;
+    }
+
+    .nav {
       display: flex;
-      gap: 14px;
+      flex-direction: column;
+      gap: 2px;
+    }
+
+    .nav button {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      width: 100%;
+      font: 500 14px var(--rm-font-sans);
+      color: var(--muted);
+      background: none;
+      border: 0;
+      border-radius: var(--rm-radius-sm);
+      padding: 9px 10px;
+      cursor: pointer;
+      text-align: left;
+    }
+
+    .nav button svg {
+      width: 17px;
+      height: 17px;
+      flex: none;
+    }
+
+    .nav button:hover {
+      background: var(--rm-bg-surface-2);
+      color: var(--ink);
+    }
+
+    .nav button[aria-selected="true"] {
+      background: var(--rm-bg-surface-3);
+      color: var(--ink);
+      font-weight: 600;
+    }
+
+    .nav button:focus-visible {
+      outline: 2px solid var(--accent);
+      outline-offset: 1px;
+    }
+
+    .nav button.needs::after {
+      content: "";
+      margin-left: auto;
+      width: 7px;
+      height: 7px;
+      border-radius: 50%;
+      background: var(--bad);
+    }
+
+    .sidebar-foot {
+      margin-top: auto;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      padding: 12px 8px 0;
+      border-top: 1px solid var(--line);
+      font-size: 12px;
+      color: var(--muted);
+    }
+
+    .daemon {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      font-weight: 600;
+      color: var(--ink);
+    }
+
+    .ghost {
+      font: inherit;
+      color: var(--muted);
+      background: none;
+      border: 1px solid var(--line);
+      border-radius: var(--rm-radius-sm);
+      padding: 5px 8px;
+      cursor: pointer;
+      text-align: left;
+    }
+
+    .ghost:hover {
+      color: var(--ink);
+      border-color: var(--rm-border-active);
+    }
+
+    .main-area {
+      display: flex;
+      flex-direction: column;
+      min-width: 0;
+      min-height: 0;
+    }
+
+    .topbar {
+      display: flex;
+      align-items: center;
+      gap: 18px;
+      padding: 14px 24px;
+      border-bottom: 1px solid var(--line);
+      background: color-mix(in srgb, var(--panel) 85%, transparent);
+      backdrop-filter: blur(8px);
       flex-wrap: wrap;
     }
 
-    .bot-pref {
+    .topbar h1 {
+      font: 600 19px var(--rm-font-display);
+      letter-spacing: -.02em;
+      margin: 0;
+    }
+
+    .topbar .meta {
+      color: var(--muted);
+      font: 12px var(--rm-font-mono);
+      display: flex;
+      gap: 16px;
+      flex-wrap: wrap;
       margin-left: auto;
+    }
+
+    .topbar .meta b {
+      color: var(--ink);
+      font-weight: 500;
+    }
+
+    .bot-pref {
       font-size: 12px;
       color: var(--muted);
       display: flex;
@@ -216,7 +395,6 @@
 
     .item.selected {
       background: var(--sel);
-      box-shadow: inset 3px 0 0 var(--accent);
     }
 
     .item .exc {
@@ -1235,42 +1413,311 @@
         bottom: 38px;
       }
     }
+
+    /* ---------- Componentes no visual Kintsugi Lab ---------- */
+    #home {
+      flex: 1;
+      min-height: 0;
+      overflow-y: auto;
+      padding: 22px 24px 120px;
+    }
+
+    #home.hide,
+    main.hide,
+    #connections.hide {
+      display: none;
+    }
+
+    #home #status {
+      padding: 0;
+      border: 0;
+      background: none;
+      grid-template-columns: repeat(auto-fill, minmax(190px, 1fr));
+      gap: 12px;
+      margin-bottom: 18px;
+    }
+
+    .tile {
+      border-radius: var(--rm-radius-lg);
+      padding: 14px 16px;
+      box-shadow: var(--rm-shadow-card);
+    }
+
+    .tile .k {
+      font-size: 12px;
+      color: var(--muted);
+    }
+
+    .tile .v {
+      font: 600 18px var(--rm-font-display);
+      letter-spacing: -.01em;
+      margin: 4px 0 2px;
+    }
+
+    .tile .h {
+      font: 11px var(--rm-font-mono);
+      color: var(--rm-text-muted);
+    }
+
+    .card {
+      border-radius: var(--rm-radius-lg);
+      padding: 18px 20px;
+      box-shadow: var(--rm-shadow-card);
+    }
+
+    .card h2 {
+      font: 600 15px var(--rm-font-display);
+      letter-spacing: -.01em;
+    }
+
+    .title {
+      font-family: var(--rm-font-mono);
+    }
+
+    pre,
+    code,
+    .item .exc,
+    .item .where,
+    .timeline .when,
+    .feed .when,
+    dd,
+    .exec .cmd {
+      font-family: var(--rm-font-mono);
+    }
+
+    pre {
+      border: 1px solid var(--line);
+      border-radius: var(--rm-radius-sm);
+    }
+
+    .badge {
+      font: 600 11px var(--rm-font-mono);
+      letter-spacing: .02em;
+      border-radius: 999px;
+      padding: 2px 9px;
+      background: color-mix(in srgb, currentColor 14%, transparent);
+      border: 0;
+    }
+
+    .item {
+      margin: 4px 8px;
+      border: 0;
+      border-radius: var(--rm-radius-md);
+    }
+
+    #list {
+      padding: 6px 0;
+    }
+
+    .step {
+      border-radius: var(--rm-radius-md);
+      background: var(--rm-bg-surface-2);
+      border-color: transparent;
+    }
+
+    .step.done {
+      background: color-mix(in srgb, var(--ok) 12%, transparent);
+    }
+
+    .step.failed {
+      background: color-mix(in srgb, var(--bad) 12%, transparent);
+    }
+
+    .step.active,
+    .step.waiting {
+      background: color-mix(in srgb, var(--run) 12%, transparent);
+    }
+
+    /* Sem borda colorida: o estado aparece no fundo suave e na cor do texto. */
+    .step.done,
+    .step.failed,
+    .step.active,
+    .step.waiting {
+      border-color: transparent;
+    }
+
+    .pill {
+      border: 0;
+      background: color-mix(in srgb, currentColor 14%, transparent);
+      font: 600 11px var(--rm-font-mono);
+      padding: 3px 10px;
+    }
+
+    button.copy {
+      font: 500 11px var(--rm-font-sans);
+      color: var(--muted);
+      background: var(--rm-bg-surface-2);
+      border: 1px solid var(--line);
+      border-radius: var(--rm-radius-sm);
+      padding: 3px 9px;
+      cursor: pointer;
+    }
+
+    button.copy:hover {
+      color: var(--ink);
+    }
+
+    .banner {
+      border: 0;
+      border-radius: var(--rm-radius-lg);
+      background: color-mix(in srgb, var(--warn) 12%, var(--panel));
+    }
+
+
+    .actions button,
+    #auth button,
+    .replay {
+      font: 600 13px var(--rm-font-sans);
+      border-radius: var(--rm-radius-sm);
+      background: var(--ink);
+      color: var(--bg);
+      border: 0;
+      padding: 7px 14px;
+      cursor: pointer;
+    }
+
+    .actions button.secondary {
+      background: none;
+      color: var(--ink);
+      border: 1px solid var(--rm-border-active);
+    }
+
+    .replay:disabled,
+    .actions button:disabled {
+      opacity: .5;
+      cursor: wait;
+    }
+
+    .field input,
+    .field select,
+    #auth input {
+      border-radius: var(--rm-radius-sm);
+      background: var(--rm-bg-surface-2);
+      border: 1px solid var(--line);
+      color: var(--ink);
+    }
+
+    .detail-head {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      flex-wrap: wrap;
+    }
+
+    .detail-head .replay {
+      margin-left: auto;
+    }
+
+    .toast {
+      position: fixed;
+      left: 50%;
+      bottom: 24px;
+      transform: translate(-50%, 20px);
+      opacity: 0;
+      pointer-events: none;
+      background: var(--rm-bg-surface-3);
+      color: var(--ink);
+      border: 1px solid var(--rm-border-active);
+      border-radius: var(--rm-radius-md);
+      padding: 10px 16px;
+      box-shadow: var(--rm-shadow-card);
+      transition: opacity .2s, transform .2s;
+      z-index: 60;
+      max-width: min(520px, 90vw);
+    }
+
+    .toast.show {
+      opacity: 1;
+      transform: translate(-50%, 0);
+    }
+
+    .toast.bad {
+      color: var(--bad);
+    }
+
+    @media (max-width: 860px) {
+      body {
+        grid-template-columns: minmax(0, 1fr);
+        grid-template-rows: auto minmax(0, 1fr);
+        height: auto;
+        min-height: 100vh;
+      }
+
+      .sidebar {
+        border-right: 0;
+        border-bottom: 1px solid var(--line);
+        flex-direction: row;
+        flex-wrap: wrap;
+        align-items: center;
+        padding: 10px 12px;
+      }
+
+      .nav {
+        flex-direction: row;
+      }
+
+      .sidebar-foot {
+        margin: 0 0 0 auto;
+        padding: 0;
+        border: 0;
+        flex-direction: row;
+        align-items: center;
+      }
+    }
   </style>
 </head>
 
 <body>
-  <header>
-    <span class="live" id="live" title="conexão com o daemon"></span>
-    <h1>ReproMend <span>· painel</span></h1>
-    <nav class="tabs" role="tablist" aria-label="Seções do painel">
-      <button type="button" role="tab" id="tab-incidents" aria-selected="true">Incidentes</button>
-      <button type="button" role="tab" id="tab-connections" aria-selected="false">Conexões</button>
+  <aside class="sidebar" aria-label="Navegação">
+    <div class="brand">
+      <span class="brand-mark" id="brand-mark" aria-hidden="true"></span>
+      <span class="brand-name">ReproMend</span>
+      <span class="brand-version">v0.2</span>
+    </div>
+    <nav class="nav" role="tablist" aria-label="Seções do painel" aria-orientation="vertical">
+      <button type="button" role="tab" id="tab-home" aria-selected="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="3" y="3" width="7" height="9" rx="1"/><rect x="14" y="3" width="7" height="5" rx="1"/><rect x="14" y="12" width="7" height="9" rx="1"/><rect x="3" y="16" width="7" height="5" rx="1"/></svg>Início</button>
+      <button type="button" role="tab" id="tab-incidents" aria-selected="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M12 9v4M12 17h.01"/><path d="M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z"/></svg>Incidentes</button>
+      <button type="button" role="tab" id="tab-connections" aria-selected="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M9 7V3M15 7V3M7 7h10v4a5 5 0 0 1-10 0z"/><path d="M12 16v5"/></svg>Conexões</button>
     </nav>
-    <div class="meta" id="meta"></div>
-    <label class="bot-pref">Robô
-      <select id="bot-mode">
-        <option value="walk">andando pela tela</option>
-        <option value="corner">só no canto</option>
-        <option value="off">desligado</option>
-      </select>
-    </label>
-  </header>
-  <form id="auth" hidden></form>
-  <section id="status" aria-label="Situação do daemon" aria-live="polite"></section>
-  <section id="connections" class="hide" role="tabpanel" aria-labelledby="tab-connections"></section>
-  <main id="incidents" role="tabpanel" aria-labelledby="tab-incidents">
-    <nav id="list">
-      <div class="empty">Carregando…</div>
-    </nav>
-    <section id="detail">
-      <div class="placeholder">Escolha um incidente à esquerda.</div>
+    <div class="sidebar-foot">
+      <div class="daemon"><span class="live" id="live" title="conexão com o daemon"></span>
+        <span id="live-text">Daemon</span></div>
+      <label class="bot-pref">Robô
+        <select id="bot-mode">
+          <option value="walk">andando pela tela</option>
+          <option value="corner">só no canto</option>
+          <option value="off">desligado</option>
+        </select>
+      </label>
+      <button type="button" class="ghost" id="theme">Tema claro</button>
+    </div>
+  </aside>
+  <div class="main-area">
+    <header class="topbar">
+      <h1 id="view-title">Início</h1>
+      <div class="meta" id="meta"></div>
+    </header>
+    <form id="auth" hidden></form>
+    <section id="home" role="tabpanel" aria-labelledby="tab-home">
+      <section id="status" aria-label="Situação do daemon" aria-live="polite"></section>
+      <div class="card" id="activity"></div>
     </section>
-  </main>
+    <section id="connections" class="hide" role="tabpanel" aria-labelledby="tab-connections"></section>
+    <main id="incidents" class="hide" role="tabpanel" aria-labelledby="tab-incidents">
+      <nav id="list" aria-label="Incidentes">
+        <div class="empty">Carregando…</div>
+      </nav>
+      <section id="detail">
+        <div class="placeholder">Escolha um incidente à esquerda.</div>
+      </section>
+    </main>
+  </div>
   <div id="mascot">
     <div class="bubble" id="mascot-say" role="status" hidden>find bugs</div>
     <button type="button" id="mascot-bot" aria-label="Robô do ReproMend" aria-expanded="false"
       aria-controls="mascot-say"></button>
   </div>
+  <div class="toast" id="toast" role="status" aria-live="polite"></div>
   <script>
     "use strict";
 
@@ -1290,6 +1737,7 @@
       guardrail_blocked: "Guardrail bloqueou", pr: "Pull Request", error: "Erro no ciclo",
       triage: "Problema externo", alert: "Alerta", queued: "Na fila",
       resumed: "Retomado", suspicious_input: "Texto suspeito",
+      replay: "Rodar de novo",
     };
 
     // ?incident=<id> abre direto um incidente (é o link que vai no alerta).
@@ -1406,13 +1854,15 @@
         live.classList.remove("off");
         const list = document.getElementById("list");
         if (!incidents.length) {
-          selected = ACTIVITY;
-          list.replaceChildren(activityItem(), el("div", { class: "empty" },
+          selected = null;
+          list.replaceChildren(el("div", { class: "empty" },
             "Nenhum incidente ainda. Assim que a aplicação lançar um erro não tratado, ele aparece aqui."));
+          document.getElementById("detail").replaceChildren(el("div", { class: "placeholder" },
+            "Nada para mostrar ainda."));
           return;
         }
         if (!selected) selected = incidents[0].event_id;
-        list.replaceChildren(activityItem(), ...incidents.map((inc) => el("div", {
+        list.replaceChildren(...incidents.map((inc) => el("div", {
           class: `item${inc.event_id === selected ? " selected" : ""}`,
           onclick: () => { selected = inc.event_id; openKeys.clear(); refresh(); },
         },
@@ -1425,12 +1875,19 @@
       }
     }
 
+    // Depois de "Rodar de novo", as fases mostram só a rodada nova.
+    function currentRun(progress) {
+      const at = progress.map((p) => p.step).lastIndexOf("replay");
+      return at < 0 ? progress : progress.slice(at);
+    }
+
     function phaseSteps(detail) {
-      const steps = detail.progress.map((p) => p.step);
+      const progress = currentRun(detail.progress);
+      const steps = progress.map((p) => p.step);
       const has = (name) => steps.includes(name);
       const status = detail.status;
       const finished = detail.outcome !== null || status === "error";
-      const sandboxRuns = detail.progress.filter((p) => p.step === "sandbox_finished");
+      const sandboxRuns = progress.filter((p) => p.step === "sandbox_finished");
       const greenOk = sandboxRuns.some((p) => p.phase === "green" && p.success);
       const state = (done, active, failed) => done ? "done" : failed ? "failed" : active ? "active" : "";
       const waiting = status === "waiting_llm";
@@ -1472,6 +1929,7 @@
         case "queued": return `esperando: ${entry.running} ciclo(s) em andamento`;
         case "resumed": return `${entry.reason}: o ciclo recomeça do início`;
         case "suspicious_input": return `o erro traz texto com cara de instrução (${entry.hints.join(", ")}); revise o patch com atenção`;
+        case "replay": return "pedido no painel: o ciclo recomeça do início";
         case "triage": return `${entry.service}: ${entry.diagnosis}`;
         case "alert": return `${entry.sent ? "enviado" : "não enviado"} (${entry.kind}): ${entry.message}`;
         default: return "";
@@ -1508,7 +1966,7 @@
       const ev = detail.event;
       const cards = [];
       cards.push(el("div", { class: "card" },
-        el("div", { class: "row" }, badge(detail.status)),
+        el("div", { class: "detail-head" }, badge(detail.status), replayButton(detail)),
         el("p", { class: "title" }, `${ev.exception_type}: ${ev.exception_message}`),
         el("dl", {},
           el("dt", {}, "onde"), el("dd", {}, `${ev.culprit_file}:${ev.culprit_function}`),
@@ -1580,9 +2038,42 @@
       container.scrollTop = scroll;
     }
 
+    const RUNNING = ["received", "queued", "running", "waiting_llm"];
+
+    function replayButton(detail) {
+      const out = detail.outcome && detail.outcome.outcome;
+      if (RUNNING.includes(detail.status) || (out && out.external)) return null;
+      const id = detail.event.event_id;
+      return el("button", {
+        type: "button", class: "replay",
+        title: "Roda o ciclo inteiro outra vez (gasta chamadas ao modelo)",
+        onclick: async (ev) => {
+          if (!confirm("Rodar o ciclo deste incidente de novo? Ele chama o modelo outra vez.")) return;
+          ev.target.disabled = true;
+          try {
+            await getJson(`/api/incidents/${encodeURIComponent(id)}/replay`, "POST");
+            toast("Ciclo na fila de novo.");
+            refresh();
+          } catch (err) {
+            toast(`Não deu para rodar de novo: ${err.message}`, true);
+            ev.target.disabled = false;
+          }
+        },
+      }, "↻ Rodar de novo");
+    }
+
+    let toastTimer = null;
+    function toast(message, bad = false) {
+      const box = document.getElementById("toast");
+      box.textContent = message;
+      box.classList.toggle("bad", bad);
+      box.classList.add("show");
+      clearTimeout(toastTimer);
+      toastTimer = setTimeout(() => box.classList.remove("show"), 4000);
+    }
+
     async function loadDetail() {
       if (!selected) return;
-      if (selected === ACTIVITY) { renderActivity(); return; }
       try {
         renderDetail(await getJson(`/api/incidents/${encodeURIComponent(selected)}`));
       } catch (_) { /* tenta de novo no próximo ciclo */ }
@@ -1593,6 +2084,8 @@
       if (view === "incidents") {
         await loadList();
         await loadDetail();
+      } else if (view === "home") {
+        renderActivity();
       } else {
         refreshSdkLive();
       }
@@ -1600,7 +2093,6 @@
 
     // ---------- Faixa de status e atividade ----------
 
-    const ACTIVITY = "__activity__";
     let lastStatus = null;
 
     function ago(seconds) {
@@ -1655,9 +2147,9 @@
       ];
       const box = document.getElementById("status");
       box.replaceChildren(...tiles);
-      const dot = document.getElementById("tab-connections");
-      const missing = !c.llm.ready;
-      dot.replaceChildren("Conexões", missing ? el("span", { class: "dot", title: "falta configurar" }) : null);
+      const tab = document.getElementById("tab-connections");
+      tab.classList.toggle("needs", !c.llm.ready);
+      tab.title = c.llm.ready ? "" : "falta configurar o modelo";
       refreshConnNav();
     }
 
@@ -1665,52 +2157,60 @@
       try {
         lastStatus = await getJson("/api/status");
         document.getElementById("live").classList.remove("off");
+        document.getElementById("live-text").textContent = "Daemon no ar";
         renderStatus(lastStatus);
         Bot.react(lastStatus);
       } catch (_) {
         document.getElementById("live").classList.add("off");
+        document.getElementById("live-text").textContent = "Daemon fora do ar";
       }
     }
 
-    function activityItem() {
-      const running = lastStatus && lastStatus.jobs.running > 0;
-      return el("div", {
-        class: `item pinned${selected === ACTIVITY ? " selected" : ""}`,
-        onclick: () => { selected = ACTIVITY; refresh(); }
-      },
-        el("div", { class: "row" }, el("span", { class: "exc" },
-          running ? el("span", { class: "pulse", "aria-hidden": "true" }) : null, "Atividade ao vivo")),
-        el("div", { class: "where" }, "o que o daemon fez por último, em todos os incidentes"));
-    }
-
     function renderActivity() {
-      const container = document.getElementById("detail");
+      const container = document.getElementById("activity");
       const entries = lastStatus ? lastStatus.activity : [];
-      const card = el("div", { class: "card" }, el("h2", {}, "Atividade ao vivo"),
+      const running = lastStatus && lastStatus.jobs.running > 0;
+      container.replaceChildren(el("h2", {},
+        running ? el("span", { class: "pulse", "aria-hidden": "true" }) : null, "Atividade ao vivo"),
         entries.length ? el("ul", { class: "feed" }, entries.map((e) => el("li", {},
           el("span", { class: "when" }, time(e.at)),
           el("b", { class: e.step === "error" || (e.step || "").endsWith("failed") ? "bad" : "" }, STEP[e.step] || e.step),
-          el("a", { onclick: () => { selected = e.event_id; refresh(); } }, `${e.exception_type} · ${e.event_id}`))))
+          el("a", { href: "#", onclick: (ev) => { ev.preventDefault(); selected = e.event_id; openKeys.clear(); showView("incidents"); } },
+            `${e.exception_type} · ${e.event_id}`))))
           : el("div", { class: "info" }, "Nada ainda. Quando a aplicação mandar um erro, cada passo do agente aparece aqui."));
-      container.replaceChildren(card);
     }
 
     // ---------- Abas ----------
 
-    let view = "incidents";
+    const VIEWS = { home: "Início", incidents: "Incidentes", connections: "Conexões" };
+    // Link de alerta (?incident=<id>) abre direto o incidente.
+    let view = selected ? "incidents" : "home";
 
     function showView(name, conn) {
       view = name;
       if (conn) connTab = conn;
-      document.getElementById("incidents").classList.toggle("hide", name !== "incidents");
-      document.getElementById("connections").classList.toggle("hide", name !== "connections");
-      document.getElementById("tab-incidents").setAttribute("aria-selected", String(name === "incidents"));
-      document.getElementById("tab-connections").setAttribute("aria-selected", String(name === "connections"));
+      for (const key of Object.keys(VIEWS)) {
+        document.getElementById(key).classList.toggle("hide", key !== name);
+        document.getElementById(`tab-${key}`).setAttribute("aria-selected", String(key === name));
+      }
+      document.getElementById("view-title").textContent = VIEWS[name];
       if (name === "connections") loadConnections();
       else refresh();
     }
-    document.getElementById("tab-incidents").onclick = () => showView("incidents");
-    document.getElementById("tab-connections").onclick = () => showView("connections");
+    for (const key of Object.keys(VIEWS)) {
+      document.getElementById(`tab-${key}`).onclick = () => showView(key);
+    }
+
+    // ---------- Tema (escuro por padrão) ----------
+
+    function applyTheme(theme) {
+      document.documentElement.dataset.theme = theme;
+      localStorage.setItem("repromend.theme", theme);
+      document.getElementById("theme").textContent = theme === "light" ? "Tema escuro" : "Tema claro";
+    }
+    applyTheme(localStorage.getItem("repromend.theme") === "light" ? "light" : "dark");
+    document.getElementById("theme").onclick = () =>
+      applyTheme(document.documentElement.dataset.theme === "light" ? "dark" : "light");
 
     // ---------- Conexões ----------
 
@@ -2324,8 +2824,9 @@
     document.getElementById("bot-mode").onchange = (ev) => applyBotMode(ev.target.value);
     applyBotMode(botMode);
 
+    document.getElementById("brand-mark").append(drawBot());
     loadInfo();
-    refresh();
+    showView(view);
     setInterval(refresh, 2000);
   </script>
 </body>

@@ -166,6 +166,33 @@ class EventStore:
             )
         return incidents
 
+    def is_running(self, event_id: str) -> bool:
+        """O incidente ainda está na fila ou no meio do ciclo (sem desfecho e sem erro)."""
+        progress = self.read_progress(event_id)
+        outcome = self._read_json(self.outcomes_dir / f"{event_id}.json")
+        return _status_of(progress, outcome) in {"received", "queued", "running", "waiting_llm"}
+
+    def start_replay(self, event_id: str) -> None:
+        """Prepara o incidente para rodar o ciclo de novo.
+
+        O desfecho e as trocas com o LLM da rodada anterior vão para `replaced/`: o status
+        volta a ser calculado pela linha do tempo, e o modo manual não reaproveita uma
+        resposta antiga como se fosse da rodada nova. A linha do tempo fica inteira, com
+        o passo `replay` separando as rodadas.
+        """
+        stamp = datetime.now(UTC).strftime("%Y%m%dT%H%M%S%f")
+        outcome = self.outcomes_dir / f"{event_id}.json"
+        if outcome.is_file():
+            target = self.outcomes_dir / "replaced"
+            target.mkdir(exist_ok=True)
+            outcome.replace(target / f"{event_id}-{stamp}.json")
+        exchanges = self.llm_dir / event_id
+        if exchanges.is_dir():
+            target = self.llm_dir / "replaced"
+            target.mkdir(parents=True, exist_ok=True)
+            exchanges.replace(target / f"{event_id}-{stamp}")
+        self.append_progress(event_id, "replay", {})
+
     def incident_detail(self, event_id: str) -> dict[str, Any] | None:
         """Tudo de um incidente: evento, linha do tempo, trocas com o LLM, resultado e PR."""
         if not is_safe_event_id(event_id):
