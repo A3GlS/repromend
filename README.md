@@ -14,7 +14,9 @@ Em vez de expor o repositório inteiro para um agente genérico, você designa *
 
 O ciclo completo já rodou num incidente real do ERP piloto (Python/FastAPI + PostgreSQL): o SDK capturou o erro, o agente do módulo reproduziu o bug num teste que falhava (RED), a correção passou em lint, reprodução, testes unitários e de contrato na sandbox (GREEN) e o rascunho do PR foi gerado. Na [demo](examples/demo/), o mesmo ciclo abriu um PR real no GitHub, com o teste de regressão e a correção.
 
-Ainda não validado de ponta a ponta: o ciclo com um LLM de API ou local (no piloto e na demo, as respostas foram dadas no **modo manual**).
+Com um modelo de API (Gemini, via LiteLLM), o ciclo rodou de ponta a ponta num projeto de teste com três módulos e um bug em cada: o modelo escreveu o teste de reprodução, a correção passou na sandbox e o rascunho do PR saiu sem intervenção. As primeiras rodadas mostraram que um teste que só chama a função deixa passar uma correção que esconde o erro; desde então o teste precisa conferir o resultado esperado e é recusado sem `assert` nem `pytest.raises`.
+
+Ainda não validado de ponta a ponta: o ciclo com um modelo local (Ollama). No piloto e na demo, as respostas foram dadas no **modo manual**.
 
 O que existe hoje:
 
