@@ -44,6 +44,22 @@ def container_user() -> str | None:
 SANDBOX_LABEL = "repromend.sandbox"
 MANUAL_INSTANCE = "manual"
 
+# Pasta onde nasce o clone de cada validação. Vazia: a pasta temporária do sistema, que
+# serve com o daemon direto na máquina. Com o daemon em container, o container da aplicação
+# é criado pelo Docker do host, que monta o caminho do host: a pasta precisa existir no mesmo
+# caminho no host e no container do daemon (o compose monta `X:X`).
+WORK_DIR_ENV = "REPROMEND_WORK_DIR"
+
+
+def work_dir() -> Path | None:
+    """Pasta configurada para os clones da sandbox, criada se faltar; None sem configuração."""
+    raw = (os.getenv(WORK_DIR_ENV) or "").strip()
+    if not raw:
+        return None
+    path = Path(raw)
+    path.mkdir(parents=True, exist_ok=True)
+    return path
+
 
 def remove_orphans(instance: str, client: docker.DockerClient | None = None) -> int:
     """Remove containers e redes da sandbox desta instância que sobraram de uma interrupção."""
@@ -78,7 +94,7 @@ class SandboxRunner:
         sobe Postgres em tmpfs + container isolado e executa setup, lint e testes.
         """
         run_id = uuid.uuid4().hex[:10]
-        workspace = Path(tempfile.mkdtemp(prefix=f"repromend-{run_id}-"))
+        workspace = new_workspace(run_id)
         network: Network | None = None
         pg_container: Container | None = None
         app_container: Container | None = None
@@ -128,6 +144,7 @@ class SandboxRunner:
                 security_opt=["no-new-privileges:true"],
                 user=user,
             )
+            self._check_workspace_visible(app_container, workspace)
 
             # 1. Setup (migrations + seed de mocks)
             for cmd in sandbox_cfg.setup_commands:
@@ -204,6 +221,22 @@ class SandboxRunner:
                 raise ValueError(f"Tentativa de escrita fora do workspace: {rel_path}")
             target.parent.mkdir(parents=True, exist_ok=True)
             target.write_text(content, encoding="utf-8")
+
+    def _check_workspace_visible(self, container: Container, workspace: Path) -> None:
+        """Falha cedo, com a causa, quando o Docker montou uma pasta vazia no lugar do clone.
+
+        Acontece com o daemon em container sem REPROMEND_WORK_DIR: o caminho do clone só
+        existe dentro do container do daemon, e o Docker do host cria uma pasta vazia com
+        esse nome. Sem a checagem, o ciclo seguia e o lint falhava com "No such file".
+        """
+        exit_code, _ = container.exec_run(["test", "-d", "/workspace/.git"])
+        if exit_code != 0:
+            raise RuntimeError(
+                f"A sandbox não enxergou o clone em {workspace}: /workspace está vazio. "
+                f"Com o daemon em container, defina {WORK_DIR_ENV} com uma pasta montada no "
+                "mesmo caminho no host e no container (ex.: /tmp/repromend-work:"
+                "/tmp/repromend-work)."
+            )
 
     def _start_postgres(
         self,
@@ -319,6 +352,11 @@ class SandboxRunner:
             except (NotFound, APIError):
                 pass
         shutil.rmtree(workspace, ignore_errors=True)
+
+
+def new_workspace(run_id: str) -> Path:
+    """Pasta vazia e exclusiva para o clone de uma validação."""
+    return Path(tempfile.mkdtemp(prefix=f"repromend-{run_id}-", dir=work_dir()))
 
 
 def postgres_env_vars(pg: PostgresServiceConfig, host: str) -> dict[str, str]:

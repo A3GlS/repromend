@@ -15,14 +15,19 @@ services:
     volumes:
       - /var/run/docker.sock:/var/run/docker.sock
       - .:/workspace/repo:ro
+      # Clones da sandbox: o container da aplicação é criado pelo Docker do host, que monta
+      # o caminho do host. Por isso a pasta fica no mesmo caminho dos dois lados.
+      - ${REPROMEND_WORK_DIR:-/tmp/repromend-work}:${REPROMEND_WORK_DIR:-/tmp/repromend-work}
     environment:
       - REPROMEND_REPO_PATH=/workspace/repo
       - REPROMEND_SCOPE_FILE=/workspace/repo/agent-scope.yaml
       - REPROMEND_STATE_DIR=/app/.repromend
+      - REPROMEND_WORK_DIR=${REPROMEND_WORK_DIR:-/tmp/repromend-work}
       - REPROMEND_TOKEN=${REPROMEND_TOKEN:?defina REPROMEND_TOKEN no .env}
       - LLM_MODEL=${LLM_MODEL:-anthropic/claude-sonnet-5-5}
       - ANTHROPIC_API_KEY=${ANTHROPIC_API_KEY:-}
       - OPENAI_API_KEY=${OPENAI_API_KEY:-}
+      - GEMINI_API_KEY=${GEMINI_API_KEY:-}
       - LLM_API_BASE=${LLM_API_BASE:-}
       - GITHUB_TOKEN=${GITHUB_TOKEN:-}
       - GITHUB_REPO=${GITHUB_REPO:-}

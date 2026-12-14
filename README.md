@@ -312,7 +312,30 @@ Todas as variáveis, com os valores padrão, estão em [`.env.example`](.env.exa
 
 ### Daemon em container
 
-O [`Dockerfile`](Dockerfile) da raiz e [`examples/erp/docker-compose.override.yml`](examples/erp/docker-compose.override.yml) sobem o daemon num container que usa o Docker do host. Esse caminho ainda não foi validado de ponta a ponta: a sandbox monta a pasta temporária do clone pelo caminho de dentro do container do daemon, que o Docker do host não enxerga. Por enquanto, rode o daemon direto na máquina, como nos passos acima.
+O [`Dockerfile`](Dockerfile) da raiz e [`examples/erp/docker-compose.override.yml`](examples/erp/docker-compose.override.yml) sobem o daemon num container, ao lado da sua aplicação no Docker Compose. O daemon cria a sandbox pelo Docker do host (`/var/run/docker.sock`), e o SDK da aplicação fala com ele pela rede do compose (`http://repromend-daemon:8787/events`).
+
+1. Deixe o ReproMend numa pasta vizinha à da aplicação (`../repromend`, que é o `build` do override) e copie o override para a raiz da aplicação, ao lado do `docker-compose.yml` dela. O override monta a raiz da aplicação em `/workspace/repo` (só leitura) e acrescenta ao serviço `erp-api` as variáveis do SDK: troque esse nome pelo do serviço da sua API.
+2. No `.env` da aplicação (o Compose lê esse arquivo; o ReproMend, não), defina pelo menos `REPROMEND_TOKEN`, `LLM_MODEL` e a chave do provedor (`GEMINI_API_KEY`, `ANTHROPIC_API_KEY` ou `OPENAI_API_KEY`). `GIT_SHA` é o commit que a aplicação roda (`git rev-parse HEAD`); sem ele, a sandbox usa o `HEAD`.
+3. Construa a imagem da sandbox no Docker do host (o `base_image` do `agent-scope.yaml`): é ele que cria os containers da validação.
+4. Suba e confira a sandbox de dentro do container do daemon:
+
+```powershell
+docker compose up -d --build
+docker compose exec repromend-daemon repromend smoke /workspace/repo   # lint, unit e contrato verdes
+```
+
+O painel fica em http://127.0.0.1:8787/ui, só para a própria máquina.
+
+**A pasta dos clones (`REPROMEND_WORK_DIR`).** Cada validação clona o repositório numa pasta nova e monta essa pasta no container da aplicação. Quem monta é o Docker do host, que procura o caminho no host, e não dentro do container do daemon. Por isso o override monta `REPROMEND_WORK_DIR` (padrão `/tmp/repromend-work`) no mesmo caminho dos dois lados. Use sempre um caminho Linux absoluto: num host Linux, ele é uma pasta da máquina; no Docker Desktop (Windows ou macOS), fica dentro da máquina virtual do Docker, e você não precisa criá-la. Sem essa pasta compartilhada, a sandbox recebe `/workspace` vazio e o ciclo para com um erro que cita `REPROMEND_WORK_DIR`. Rodando o daemon direto na máquina, deixe a variável vazia.
+
+O repositório montado tem outro dono no container (num host Linux, o seu usuário; o daemon roda como root), e o git recusa clonar repositório de outro usuário. A imagem já confia nas pastas montadas (`safe.directory`), então o clone funciona com o `:ro`. A aplicação na sandbox roda com o usuário do daemon, que aqui é root, mas continua sem capabilities e com `no-new-privileges`.
+
+**Estado e modo manual.** `REPROMEND_STATE_DIR` é `/app/.repromend`, dentro do container: incidentes, rascunhos de PR, memória dos agentes e o que você salvou no painel somem com `docker compose down` (um `restart` mantém). Para guardar, monte um volume em `/app/.repromend`. No modo manual (`LLM_MODEL=manual/...`), os pedidos ao modelo ficam nessa pasta; entregue as respostas com `docker compose cp`, por exemplo, na demo:
+
+```powershell
+docker compose exec repromend-daemon ls /app/.repromend/llm   # o id do evento
+docker compose cp ../repromend/examples/demo/manual-answers/01-ReproTestProposal.response.json repromend-daemon:/app/.repromend/llm/<id do evento>/
+```
 
 ---
 
@@ -324,7 +347,7 @@ O [`Dockerfile`](Dockerfile) da raiz e [`examples/erp/docker-compose.override.ym
 - URLs nas mensagens de erro saem do SDK sem query string nem usuário e senha (onde costumam ficar chaves de API). Os alertas levam a mensagem do erro e o local, nunca o corpo da requisição.
 - Os dados do erro vêm de quem usou a aplicação e podem tentar manipular o modelo. Eles chegam ao prompt marcados como dado externo (com marcadores que o atacante não consegue adivinhar), sem cabeçalhos e com o corpo cortado. Texto com cara de instrução vira um aviso no PR, pedindo revisão redobrada. No PR, o que veio do erro ou do modelo não vira link, imagem nem menção.
 - Antes de sair no alerta, e-mail, CPF, CNPJ, cartão, telefone e IP viram marcadores (`[email]`, `[cpf]`...). `REPROMEND_ALERT_DETAIL=minimal` tira a mensagem do erro do alerta; `full` desliga o mascaramento.
-- Na sandbox, nada roda como root: a aplicação usa o seu usuário, e o Postgres, o usuário `postgres`. Os dois containers rodam sem capabilities e com `no-new-privileges`.
+- Na sandbox, nada roda como root: a aplicação usa o seu usuário, e o Postgres, o usuário `postgres`. Os dois containers rodam sem capabilities e com `no-new-privileges`. Com o daemon em container, a aplicação usa o usuário do daemon, root (veja "Daemon em container").
 
 Mais detalhes e como reportar falhas em [SECURITY.md](SECURITY.md).
 
