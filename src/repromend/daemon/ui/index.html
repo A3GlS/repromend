@@ -1428,6 +1428,303 @@
       display: none;
     }
 
+    /* ---------- Dashboard do Início ----------
+       Cores de status, validadas com o validador de paleta (daltonismo e contraste)
+       nos dois temas, nesta ordem: corrigido, em andamento, externo, sem correção. */
+    :root {
+      --chart-fixed: #16E0A0;
+      --chart-pending: #F5B841;
+      --chart-external: #94A3B8;
+      --chart-failed: #FF4D5E;
+      --chart-grid: rgba(255, 255, 255, 0.07);
+      --chart-axis: rgba(255, 255, 255, 0.22);
+    }
+
+    [data-theme="light"] {
+      --chart-fixed: #059669;
+      --chart-pending: #B45309;
+      --chart-external: #64748B;
+      --chart-failed: #E11D48;
+      --chart-grid: #E7EBF0;
+      --chart-axis: #C2C9D2;
+    }
+
+    .dash-head {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      margin-bottom: 12px;
+    }
+
+    .dash-head h2,
+    .section-title {
+      font: 600 15px var(--rm-font-display);
+      letter-spacing: -.01em;
+      margin: 0;
+    }
+
+    .section-title {
+      margin: 26px 0 12px;
+    }
+
+    .range {
+      margin-left: auto;
+      display: flex;
+      gap: 2px;
+      background: var(--rm-bg-surface-2);
+      border-radius: var(--rm-radius-sm);
+      padding: 2px;
+    }
+
+    .range button {
+      font: 500 12px var(--rm-font-sans);
+      color: var(--muted);
+      background: none;
+      border: 0;
+      border-radius: 4px;
+      padding: 4px 10px;
+      cursor: pointer;
+    }
+
+    .range button[aria-pressed="true"] {
+      background: var(--rm-bg-surface-3);
+      color: var(--ink);
+    }
+
+    #dash {
+      display: grid;
+      grid-template-columns: repeat(12, minmax(0, 1fr));
+      gap: 12px;
+    }
+
+    .kpi {
+      grid-column: span 3;
+      background: var(--panel);
+      border: 1px solid var(--line);
+      border-radius: var(--rm-radius-lg);
+      padding: 16px 18px;
+      box-shadow: var(--rm-shadow-card);
+      min-width: 0;
+    }
+
+    .kpi.hero {
+      grid-column: span 3;
+    }
+
+    .kpi .label {
+      font-size: 12px;
+      color: var(--muted);
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+
+    .kpi .value {
+      font: 600 30px var(--rm-font-sans);
+      letter-spacing: -.02em;
+      margin: 6px 0 2px;
+    }
+
+    .kpi.hero .value {
+      font-size: 48px;
+      line-height: 1.05;
+    }
+
+    .kpi .sub {
+      font-size: 12px;
+      color: var(--rm-text-muted);
+    }
+
+    .key {
+      width: 8px;
+      height: 8px;
+      border-radius: 2px;
+      flex: none;
+      display: inline-block;
+    }
+
+    .key.fixed { background: var(--chart-fixed); }
+    .key.pending { background: var(--chart-pending); }
+    .key.external { background: var(--chart-external); }
+    .key.failed { background: var(--chart-failed); }
+
+    .chart-card {
+      grid-column: span 8;
+      margin: 0;
+      min-width: 0;
+    }
+
+    .chart-card.side {
+      grid-column: span 4;
+    }
+
+    .chart-card.wide {
+      grid-column: span 12;
+    }
+
+    .chart-card h3 {
+      font: 600 14px var(--rm-font-display);
+      margin: 0 0 2px;
+    }
+
+    .chart-card .subtitle {
+      font-size: 12px;
+      color: var(--muted);
+      margin-bottom: 10px;
+    }
+
+    .legend {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 14px;
+      font-size: 12px;
+      color: var(--muted);
+      margin-bottom: 8px;
+    }
+
+    .legend span {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+    }
+
+    .chart {
+      position: relative;
+      width: 100%;
+    }
+
+    .chart svg {
+      display: block;
+      width: 100%;
+      overflow: visible;
+    }
+
+    .chart text {
+      font: 11px var(--rm-font-mono);
+      fill: var(--muted);
+    }
+
+    .chart .grid {
+      stroke: var(--chart-grid);
+      stroke-width: 1;
+    }
+
+    .chart .axis {
+      stroke: var(--chart-axis);
+      stroke-width: 1;
+    }
+
+    .seg-fixed { fill: var(--chart-fixed); }
+    .seg-pending { fill: var(--chart-pending); }
+    .seg-external { fill: var(--chart-external); }
+    .seg-failed { fill: var(--chart-failed); }
+
+    .chart .hit {
+      fill: transparent;
+      cursor: default;
+    }
+
+    .chart .hit:hover,
+    .chart .hit:focus {
+      fill: color-mix(in srgb, var(--ink) 6%, transparent);
+      outline: none;
+    }
+
+    .chart-tip {
+      position: fixed;
+      z-index: 70;
+      pointer-events: none;
+      background: var(--rm-bg-surface-3);
+      border: 1px solid var(--rm-border-active);
+      border-radius: var(--rm-radius-sm);
+      box-shadow: var(--rm-shadow-card);
+      padding: 8px 10px;
+      font-size: 12px;
+      min-width: 150px;
+    }
+
+    .chart-tip b {
+      display: block;
+      margin-bottom: 4px;
+    }
+
+    .chart-tip div {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+
+    .chart-tip .n {
+      margin-left: auto;
+      font-family: var(--rm-font-mono);
+      font-variant-numeric: tabular-nums;
+    }
+
+    .table-view summary {
+      font-size: 12px;
+      margin-top: 8px;
+    }
+
+    .table-view table,
+    .recurring {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 12px;
+    }
+
+    .table-view th,
+    .table-view td,
+    .recurring th,
+    .recurring td {
+      text-align: left;
+      padding: 6px 8px;
+      border-bottom: 1px solid var(--line);
+    }
+
+    .table-view th.n,
+    .recurring th.n,
+    .table-view td.n,
+    .recurring td.n {
+      text-align: right;
+      font-family: var(--rm-font-mono);
+      font-variant-numeric: tabular-nums;
+    }
+
+    .recurring th {
+      color: var(--muted);
+      font-weight: 500;
+    }
+
+    .recurring tr.go {
+      cursor: pointer;
+    }
+
+    .recurring tr.go:hover td {
+      background: var(--rm-bg-surface-2);
+    }
+
+    .recurring .where {
+      font-family: var(--rm-font-mono);
+      color: var(--muted);
+    }
+
+    .dash-empty {
+      grid-column: span 12;
+      color: var(--muted);
+    }
+
+    @media (max-width: 1100px) {
+      .kpi,
+      .kpi.hero {
+        grid-column: span 6;
+      }
+
+      .chart-card,
+      .chart-card.side {
+        grid-column: span 12;
+      }
+    }
+
     #home #status {
       padding: 0;
       border: 0;
@@ -1699,9 +1996,20 @@
     </header>
     <form id="auth" hidden></form>
     <section id="home" role="tabpanel" aria-labelledby="tab-home">
+      <div class="dash-head">
+        <h2>Resultados</h2>
+        <div class="range" role="group" aria-label="Período">
+          <button type="button" data-days="7">7 dias</button>
+          <button type="button" data-days="14" aria-pressed="true">14 dias</button>
+          <button type="button" data-days="30">30 dias</button>
+        </div>
+      </div>
+      <section id="dash" aria-label="Resultados dos incidentes"></section>
+      <h2 class="section-title">Situação do sistema</h2>
       <section id="status" aria-label="Situação do daemon" aria-live="polite"></section>
       <div class="card" id="activity"></div>
     </section>
+    <div class="chart-tip" id="chart-tip" role="tooltip" hidden></div>
     <section id="connections" class="hide" role="tabpanel" aria-labelledby="tab-connections"></section>
     <main id="incidents" class="hide" role="tabpanel" aria-labelledby="tab-incidents">
       <nav id="list" aria-label="Incidentes">
@@ -2086,6 +2394,7 @@
         await loadDetail();
       } else if (view === "home") {
         renderActivity();
+        await loadDashboard();
       } else {
         refreshSdkLive();
       }
@@ -2165,6 +2474,321 @@
         document.getElementById("live-text").textContent = "Daemon fora do ar";
       }
     }
+
+    // ---------- Dashboard do Início ----------
+
+    // Cada situação do incidente cai num de quatro resultados. A ordem é a das cores
+    // validadas (vizinhas distinguíveis com daltonismo) e não muda com o filtro.
+    const OUTCOMES = [
+      { key: "fixed", label: "Corrigido" },
+      { key: "pending", label: "Em andamento" },
+      { key: "external", label: "Externo" },
+      { key: "failed", label: "Sem correção" },
+    ];
+    const OUTCOME_OF = {
+      fixed: "fixed", received: "pending", queued: "pending", running: "pending",
+      waiting_llm: "pending", external: "external",
+    };
+    const outcomeOf = (status) => OUTCOME_OF[status] || "failed";
+    const SVG_NS = "http://www.w3.org/2000/svg";
+    const DASH_REFRESH_MS = 10_000;
+    let dashDays = 14;
+    let dashData = null;
+    let dashLoadedAt = 0;
+
+    function svg(tag, attrs, ...children) {
+      const node = document.createElementNS(SVG_NS, tag);
+      for (const [key, value] of Object.entries(attrs || {})) {
+        if (value === null || value === undefined) continue;
+        if (key.startsWith("on")) node.addEventListener(key.slice(2), value);
+        else node.setAttribute(key, value);
+      }
+      for (const child of children.flat()) {
+        if (child === null || child === undefined) continue;
+        node.append(child instanceof Node ? child : document.createTextNode(String(child)));
+      }
+      return node;
+    }
+
+    const fmt = (n) => n.toLocaleString("pt-BR");
+    const dayKey = (d) => `${d.getFullYear()}-${d.getMonth() + 1}-${d.getDate()}`;
+
+    // Barra com a ponta arredondada (4px) e a base reta, como pede a especificação dos
+    // gráficos. `horizontal`: cresce da esquerda; senão, de baixo.
+    function barPath(x, y, w, h, roundEnd, horizontal) {
+      const r = roundEnd ? Math.min(4, horizontal ? w / 2 : h / 2, horizontal ? h / 2 : w / 2) : 0;
+      if (w <= 0 || h <= 0) return "";
+      if (horizontal) {
+        return `M${x},${y}H${x + w - r}Q${x + w},${y} ${x + w},${y + r}V${y + h - r}`
+          + `Q${x + w},${y + h} ${x + w - r},${y + h}H${x}Z`;
+      }
+      return `M${x},${y + h}V${y + r}Q${x},${y} ${x + r},${y}H${x + w - r}`
+        + `Q${x + w},${y} ${x + w},${y + r}V${y + h}Z`;
+    }
+
+    function niceMax(value) {
+      if (value <= 4) return Math.max(1, value);
+      const step = Math.pow(10, Math.floor(Math.log10(value)));
+      for (const m of [1, 2, 2.5, 5, 10]) if (m * step >= value) return m * step;
+      return value;
+    }
+
+    function showTip(ev, title, counts) {
+      const tip = document.getElementById("chart-tip");
+      const total = OUTCOMES.reduce((sum, o) => sum + (counts[o.key] || 0), 0);
+      tip.replaceChildren(el("b", {}, title),
+        ...OUTCOMES.filter((o) => counts[o.key]).map((o) => el("div", {},
+          el("span", { class: `key ${o.key}`, "aria-hidden": "true" }), o.label,
+          el("span", { class: "n" }, fmt(counts[o.key])))),
+        el("div", {}, "Total", el("span", { class: "n" }, fmt(total))));
+      tip.hidden = false;
+      const rect = ev.currentTarget.getBoundingClientRect();
+      const x = Math.min(rect.left + rect.width / 2 + 12, innerWidth - tip.offsetWidth - 8);
+      tip.style.left = `${Math.max(8, x)}px`;
+      tip.style.top = `${Math.max(8, rect.top + 8)}px`;
+    }
+
+    function hideTip() { document.getElementById("chart-tip").hidden = true; }
+
+    function legend(keys) {
+      return el("div", { class: "legend" }, OUTCOMES.filter((o) => keys.has(o.key)).map((o) =>
+        el("span", {}, el("span", { class: `key ${o.key}`, "aria-hidden": "true" }), o.label)));
+    }
+
+    function tableView(headers, rows) {
+      return el("details", { class: "table-view" }, el("summary", {}, "ver como tabela"),
+        el("table", {}, el("thead", {}, el("tr", {}, headers.map((h, i) => el("th", { class: i ? "n" : null }, h)))),
+          el("tbody", {}, rows.map((row) => el("tr", {}, row.map((cell, i) =>
+            el("td", { class: i ? "n" : null }, typeof cell === "number" ? fmt(cell) : cell)))))));
+    }
+
+    // Colunas empilhadas: incidentes por dia, pelo resultado.
+    function dailyChart(days) {
+      const box = el("div", { class: "chart" });
+      const width = Math.max(320, box.clientWidth || 640);
+      const draw = (w) => {
+        const height = 180, left = 28, bottom = 22, top = 8;
+        const plotW = w - left - 4, plotH = height - top - bottom;
+        const max = niceMax(Math.max(1, ...days.map((d) => d.total)));
+        const band = plotW / days.length;
+        const barW = Math.min(24, band * 0.6);
+        const y = (v) => top + plotH - (v / max) * plotH;
+        const nodes = [];
+        const ticks = max <= 4 ? Array.from({ length: max + 1 }, (_, i) => i) : [0, max / 2, max];
+        for (const t of ticks) {
+          nodes.push(svg("line", { class: t ? "grid" : "axis", x1: left, x2: w - 4, y1: y(t), y2: y(t) }));
+          nodes.push(svg("text", { x: left - 6, y: y(t) + 4, "text-anchor": "end" }, fmt(t)));
+        }
+        const every = Math.ceil(days.length / Math.max(1, Math.floor(plotW / 46)));
+        days.forEach((d, i) => {
+          const cx = left + band * i + band / 2;
+          let base = top + plotH;
+          const present = OUTCOMES.filter((o) => d.counts[o.key]);
+          present.forEach((o, j) => {
+            const h = (d.counts[o.key] / max) * plotH;
+            // 2px de fundo entre segmentos vizinhos, nunca um contorno.
+            const gap = j < present.length - 1 ? 2 : 0;
+            nodes.push(svg("path", {
+              class: `seg-${o.key}`,
+              d: barPath(cx - barW / 2, base - h + gap, barW, Math.max(0, h - gap), j === present.length - 1, false),
+            }));
+            base -= h;
+          });
+          if (i % every === 0 || i === days.length - 1) {
+            nodes.push(svg("text", { x: cx, y: height - 6, "text-anchor": "middle" }, d.label));
+          }
+          nodes.push(svg("rect", {
+            class: "hit", x: left + band * i, y: top, width: band, height: plotH, rx: 4, tabindex: 0,
+            "aria-label": `${d.long}: ${d.total} incidente(s)`,
+            onmouseenter: (ev) => showTip(ev, d.long, d.counts), onmouseleave: hideTip,
+            onfocus: (ev) => showTip(ev, d.long, d.counts), onblur: hideTip,
+          }));
+        });
+        return svg("svg", {
+          viewBox: `0 0 ${w} ${height}`, height, role: "img",
+          "aria-label": `Incidentes por dia nos últimos ${days.length} dias`,
+        }, nodes);
+      };
+      box.append(draw(width));
+      // A largura real só existe depois de o card entrar na página.
+      requestAnimationFrame(() => {
+        if (box.clientWidth && Math.abs(box.clientWidth - width) > 4) box.replaceChildren(draw(box.clientWidth));
+      });
+      return box;
+    }
+
+    // Barras horizontais empilhadas: incidentes por agente, com o total na ponta.
+    function agentChart(agents) {
+      const box = el("div", { class: "chart" });
+      const draw = (w) => {
+        const rowH = 34, barH = 12, labelW = 0, totalW = 34;
+        const plotW = w - labelW - totalW;
+        const max = Math.max(1, ...agents.map((a) => a.total));
+        const nodes = [];
+        agents.forEach((a, i) => {
+          const y0 = i * rowH;
+          nodes.push(svg("text", { x: 0, y: y0 + 11 }, a.name));
+          let x = 0;
+          const present = OUTCOMES.filter((o) => a.counts[o.key]);
+          present.forEach((o, j) => {
+            const wSeg = (a.counts[o.key] / max) * plotW;
+            const gap = j < present.length - 1 ? 2 : 0;
+            nodes.push(svg("path", {
+              class: `seg-${o.key}`,
+              d: barPath(x, y0 + 17, Math.max(0, wSeg - gap), barH, j === present.length - 1, true),
+            }));
+            x += wSeg;
+          });
+          nodes.push(svg("text", { x: x + 6, y: y0 + 27 }, fmt(a.total)));
+          nodes.push(svg("rect", {
+            class: "hit", x: 0, y: y0, width: w, height: rowH - 2, rx: 4, tabindex: 0,
+            "aria-label": `${a.name}: ${a.total} incidente(s)`,
+            onmouseenter: (ev) => showTip(ev, a.name, a.counts), onmouseleave: hideTip,
+            onfocus: (ev) => showTip(ev, a.name, a.counts), onblur: hideTip,
+          }));
+        });
+        const height = Math.max(rowH, agents.length * rowH);
+        return svg("svg", { viewBox: `0 0 ${w} ${height}`, height, role: "img", "aria-label": "Incidentes por agente" }, nodes);
+      };
+      box.append(draw(300));
+      requestAnimationFrame(() => { if (box.clientWidth) box.replaceChildren(draw(box.clientWidth)); });
+      return box;
+    }
+
+    function summarize(incidents, days) {
+      const now = new Date();
+      const start = new Date(now.getFullYear(), now.getMonth(), now.getDate() - (days - 1));
+      const inRange = incidents.filter((inc) => inc.timestamp && new Date(inc.timestamp) >= start);
+      const byDay = new Map();
+      for (let i = 0; i < days; i++) {
+        const d = new Date(start.getFullYear(), start.getMonth(), start.getDate() + i);
+        byDay.set(dayKey(d), {
+          label: d.toLocaleDateString("pt-BR", { day: "2-digit", month: "2-digit" }),
+          long: d.toLocaleDateString("pt-BR", { weekday: "short", day: "2-digit", month: "2-digit" }),
+          counts: {}, total: 0,
+        });
+      }
+      const agents = new Map();
+      const recurring = new Map();
+      const counts = {};
+      const fixMinutes = [];
+      for (const inc of inRange) {
+        const out = outcomeOf(inc.status);
+        counts[out] = (counts[out] || 0) + 1;
+        const day = byDay.get(dayKey(new Date(inc.timestamp)));
+        if (day) { day.counts[out] = (day.counts[out] || 0) + 1; day.total += 1; }
+        const name = inc.agent || "sem agente";
+        const agent = agents.get(name) || { name, counts: {}, total: 0 };
+        agent.counts[out] = (agent.counts[out] || 0) + 1;
+        agent.total += 1;
+        agents.set(name, agent);
+        const key = `${inc.exception_type}|${inc.culprit_file}|${inc.culprit_function}`;
+        const rec = recurring.get(key) || { inc, total: 0, fixed: 0 };
+        rec.total += 1;
+        if (out === "fixed") rec.fixed += 1;
+        recurring.set(key, rec);
+        if (out === "fixed" && inc.updated_at) {
+          const minutes = (new Date(inc.updated_at) - new Date(inc.timestamp)) / 60000;
+          if (minutes >= 0) fixMinutes.push(minutes);
+        }
+      }
+      fixMinutes.sort((a, b) => a - b);
+      const median = fixMinutes.length ? fixMinutes[Math.floor(fixMinutes.length / 2)] : null;
+      return {
+        total: inRange.length, counts, median,
+        days: [...byDay.values()],
+        agents: [...agents.values()].sort((a, b) => b.total - a.total),
+        recurring: [...recurring.values()].filter((r) => r.total > 1)
+          .sort((a, b) => b.total - a.total).slice(0, 5),
+      };
+    }
+
+    function duration(minutes) {
+      if (minutes === null) return "—";
+      if (minutes < 1) return "menos de 1 min";
+      if (minutes < 60) return `${Math.round(minutes)} min`;
+      return `${Math.floor(minutes / 60)} h ${Math.round(minutes % 60)} min`;
+    }
+
+    function kpi(label, value, sub, key, hero) {
+      return el("div", { class: `kpi${hero ? " hero" : ""}` },
+        el("div", { class: "label" }, key ? el("span", { class: `key ${key}`, "aria-hidden": "true" }) : null, label),
+        el("div", { class: "value" }, value), el("div", { class: "sub" }, sub));
+    }
+
+    function renderDashboard() {
+      const box = document.getElementById("dash");
+      if (!dashData) { box.replaceChildren(el("div", { class: "dash-empty" }, "Carregando…")); return; }
+      const sum = summarize(dashData, dashDays);
+      const c = (key) => sum.counts[key] || 0;
+      const finished = c("fixed") + c("failed");
+      const rate = finished ? Math.round((c("fixed") / finished) * 100) : null;
+      const cards = [
+        kpi("Taxa de correção", rate === null ? "—" : `${rate}%`,
+          finished ? `${c("fixed")} de ${finished} que terminaram (sem contar externos)` : "nenhum ciclo terminou no período",
+          null, true),
+        kpi("Incidentes", fmt(sum.total), `nos últimos ${dashDays} dias · ${c("external")} externo(s)`),
+        kpi("Precisam de você", fmt(c("failed")), "sem correção: veja em Incidentes", "failed"),
+        kpi("Tempo até corrigir", duration(sum.median), "mediana, do erro ao fim do ciclo", "fixed"),
+      ];
+      if (!sum.total) {
+        box.replaceChildren(...cards, el("div", { class: "card chart-card wide dash-empty" },
+          `Nenhum incidente nos últimos ${dashDays} dias.`));
+        return;
+      }
+      const present = new Set(OUTCOMES.map((o) => o.key).filter((k) => c(k)));
+      cards.push(el("div", { class: "card chart-card" },
+        el("h3", {}, "Incidentes por dia"),
+        el("div", { class: "subtitle" }, "pelo resultado do ciclo, no dia em que o erro aconteceu"),
+        legend(present), dailyChart(sum.days),
+        tableView(["Dia", ...OUTCOMES.map((o) => o.label), "Total"],
+          sum.days.filter((d) => d.total).map((d) => [d.long, ...OUTCOMES.map((o) => d.counts[o.key] || 0), d.total]))));
+      cards.push(el("div", { class: "card chart-card side" },
+        el("h3", {}, "Por agente"),
+        el("div", { class: "subtitle" }, "quem cuidou de cada incidente"),
+        legend(present), agentChart(sum.agents),
+        tableView(["Agente", ...OUTCOMES.map((o) => o.label), "Total"],
+          sum.agents.map((a) => [a.name, ...OUTCOMES.map((o) => a.counts[o.key] || 0), a.total]))));
+      cards.push(el("div", { class: "card chart-card wide" },
+        el("h3", {}, "Erros que voltaram"),
+        el("div", { class: "subtitle" }, "o mesmo erro, no mesmo lugar, mais de uma vez no período"),
+        sum.recurring.length ? el("table", { class: "recurring" },
+          el("thead", {}, el("tr", {}, el("th", {}, "Erro"), el("th", {}, "Onde"),
+            el("th", { class: "n" }, "Vezes"), el("th", { class: "n" }, "Corrigidos"))),
+          el("tbody", {}, sum.recurring.map((r) => el("tr", {
+            class: "go", tabindex: 0, title: "abrir o incidente mais recente",
+            onclick: () => { selected = r.inc.event_id; openKeys.clear(); showView("incidents"); },
+            onkeydown: (ev) => { if (ev.key === "Enter") ev.currentTarget.click(); },
+          }, el("td", {}, r.inc.exception_type),
+            el("td", { class: "where" }, `${r.inc.culprit_file}:${r.inc.culprit_function}`),
+            el("td", { class: "n" }, fmt(r.total)), el("td", { class: "n" }, fmt(r.fixed))))))
+          : el("div", { class: "info" }, "Nenhum erro se repetiu no período.")));
+      box.replaceChildren(...cards);
+    }
+
+    async function loadDashboard(force = false) {
+      if (!force && dashData && Date.now() - dashLoadedAt < DASH_REFRESH_MS) return;
+      try {
+        dashData = (await getJson("/api/incidents?limit=500")).incidents;
+        dashLoadedAt = Date.now();
+        renderDashboard();
+      } catch (_) { /* o indicador de conexão já mostra */ }
+    }
+
+    for (const button of document.querySelectorAll(".range button")) {
+      button.onclick = () => {
+        dashDays = Number(button.dataset.days);
+        for (const b of document.querySelectorAll(".range button")) {
+          b.setAttribute("aria-pressed", String(b === button));
+        }
+        renderDashboard();
+      };
+    }
+    let resizeTimer = null;
+    addEventListener("resize", () => {
+      clearTimeout(resizeTimer);
+      resizeTimer = setTimeout(() => { if (view === "home") renderDashboard(); }, 150);
+    });
 
     function renderActivity() {
       const container = document.getElementById("activity");
