@@ -227,16 +227,10 @@ class HealingOrchestrator:
         context: ScopeContextBundle,
     ) -> HealingOutcome:
         agent = context.agent
-        # Nonce novo a cada ciclo: os marcadores dos dados externos não são adivinháveis.
-        self._nonce = new_nonce()
+        self.start_exchange(event.event_id)
         hints = injection_hints(event)
         if hints:
             self._report("suspicious_input", hints=hints)
-        if is_manual_model(self.model):
-            self._manual_exchange = ManualLLMExchange(
-                self.state_dir / "llm" / event.event_id,
-                timeout_seconds=self.manual_timeout_seconds,
-            )
 
         # --- FASE RED: gerar e provar o teste de reprodução ---
         repro = self._propose_repro_test(event, context)
@@ -415,6 +409,29 @@ class HealingOrchestrator:
             f"CÓDIGO DO ESCOPO:\n{json.dumps(context.scope_files, ensure_ascii=False)}"
         )
         return self._call_structured_llm(prompt, PatchProposal)
+
+    def start_exchange(self, exchange_id: str) -> str:
+        """Começa uma conversa com o modelo (um ciclo de incidente ou uma auditoria de PR).
+
+        Nonce novo a cada conversa: os marcadores dos dados externos não são adivinháveis.
+        No modo manual, os pedidos vão para `state_dir/llm/<exchange_id>/`. Devolve o nonce,
+        para quem monta o prompt marcar os dados externos.
+        """
+        self._nonce = new_nonce()
+        self._manual_exchange = (
+            ManualLLMExchange(
+                self.state_dir / "llm" / exchange_id,
+                timeout_seconds=self.manual_timeout_seconds,
+            )
+            if is_manual_model(self.model)
+            else None
+        )
+        return self._nonce
+
+    def ask(self, prompt: str, schema: type[SchemaT]) -> SchemaT:
+        """Pergunta ao modelo dentro da conversa aberta por `start_exchange`, com as mesmas
+        novas tentativas e o mesmo modo manual do ciclo de incidente."""
+        return self._call_structured_llm(prompt, schema)
 
     def _call_structured_llm(self, prompt: str, schema: type[SchemaT]) -> SchemaT:
         manual = self._manual_exchange is not None
