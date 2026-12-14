@@ -35,6 +35,8 @@
       --rm-radius-md: 10px;
       --rm-radius-lg: 14px;
       --rm-shadow-card: 0 8px 24px rgba(0, 0, 0, 0.32);
+      --rm-skel-base: #18202B;
+      --rm-skel-shine: #253142;
 
       /* Nomes que o resto do CSS usa. */
       --bg: var(--rm-bg-canvas);
@@ -67,6 +69,8 @@
       --rm-gold: #B45309;
       --rm-cyan: #0284C7;
       --rm-shadow-card: 0 4px 16px rgba(15, 23, 42, 0.06);
+      --rm-skel-base: #E6ECF4;
+      --rm-skel-shine: #F4F7FB;
     }
 
     * {
@@ -2264,6 +2268,153 @@
       color: var(--bad);
     }
 
+    /* Skeletons de carregamento (sem deslocamento de layout nos dois temas) */
+    .skel {
+      display: block;
+      border-radius: var(--rm-radius-sm);
+      background: linear-gradient(
+        90deg,
+        var(--rm-skel-base) 25%,
+        var(--rm-skel-shine) 50%,
+        var(--rm-skel-base) 75%
+      );
+      background-size: 200% 100%;
+      animation: rm-shimmer 1.4s ease-in-out infinite;
+    }
+
+    .skel.pill {
+      border-radius: 999px;
+    }
+
+    .skel.circle {
+      border-radius: 50%;
+    }
+
+    @keyframes rm-shimmer {
+      0% {
+        background-position: 200% 0;
+      }
+
+      100% {
+        background-position: -200% 0;
+      }
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      .skel {
+        animation: none;
+        background: var(--rm-skel-base);
+      }
+    }
+
+    .skel-meta {
+      display: flex;
+      align-items: center;
+      gap: 14px;
+    }
+
+    .tile.skel-tile {
+      pointer-events: none;
+    }
+
+    .skel-tile .skel-v {
+      margin: 8px 0 7px;
+    }
+
+    .skel-feed {
+      list-style: none;
+      margin: 0;
+      padding: 0;
+    }
+
+    .skel-feed li {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      padding: 9px 0;
+      border-bottom: 1px dashed var(--line);
+    }
+
+    .skel-feed li:last-child {
+      border-bottom: 0;
+    }
+
+    .item.skel-item {
+      cursor: default;
+      pointer-events: none;
+      display: flex;
+      flex-direction: column;
+      gap: 7px;
+    }
+
+    .item.skel-item:hover {
+      background: transparent;
+    }
+
+    .skel-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+    }
+
+    .skel-detail-card {
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+
+    .skel-phases {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(105px, 1fr));
+      gap: 8px;
+      margin-top: 4px;
+    }
+
+    .skel-step {
+      padding: 10px;
+      border-radius: var(--rm-radius-md);
+      background: var(--rm-bg-surface-2);
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+
+    .skel-conn-item {
+      display: grid;
+      grid-template-columns: 10px 1fr;
+      column-gap: 10px;
+      row-gap: 6px;
+      align-items: center;
+      padding: 11px 10px;
+      border-radius: 8px;
+    }
+
+    .skel-conn-item .skel.circle {
+      grid-row: span 2;
+      align-self: start;
+      margin-top: 2px;
+    }
+
+    .skel-conn-form {
+      max-width: 580px;
+      display: flex;
+      flex-direction: column;
+      gap: 16px;
+    }
+
+    .skel-field {
+      display: flex;
+      flex-direction: column;
+      gap: 7px;
+    }
+
+    .skel-actions {
+      display: flex;
+      gap: 8px;
+      margin-top: 4px;
+    }
+
     @media (max-width: 860px) {
       body {
         grid-template-columns: minmax(0, 1fr);
@@ -2405,9 +2556,7 @@
     <main id="incidents" class="hide" role="tabpanel" aria-labelledby="tab-incidents">
       <div class="list-col">
         <div id="filters" role="group" aria-label="Filtrar incidentes"></div>
-        <nav id="list" aria-label="Incidentes">
-          <div class="empty">Carregando…</div>
-        </nav>
+        <nav id="list" aria-label="Incidentes" aria-busy="true"></nav>
       </div>
       <section id="detail">
         <div class="placeholder">Escolha um incidente à esquerda.</div>
@@ -2538,15 +2687,131 @@
       return response.json();
     }
 
+    // ---------- Skeletons de carregamento ----------
+
+    let listLoaded = false;
+    let renderedDetailId = null;
+    let connectionsLoaded = false;
+    let statusFailed = false;
+
+    function skel(width, height, extra = "") {
+      return el("span", {
+        class: `skel${extra ? " " + extra : ""}`,
+        style: `width:${width};height:${height}`,
+        "aria-hidden": "true",
+      });
+    }
+
+    function renderMetaSkeleton() {
+      const meta = document.getElementById("meta");
+      meta.setAttribute("aria-busy", "true");
+      meta.replaceChildren(el("div", { class: "skel-meta" },
+        skel("148px", "12px", "pill"),
+        skel("180px", "12px", "pill"),
+        skel("96px", "12px", "pill"),
+      ));
+    }
+
+    function renderStatusSkeleton() {
+      const box = document.getElementById("status");
+      box.setAttribute("aria-busy", "true");
+      const widths = ["58%", "74%", "54%", "78%", "64%", "52%", "70%"];
+      box.replaceChildren(...widths.map((w) => el("div", { class: "tile skel-tile", "aria-hidden": "true" },
+        skel("44%", "11px"),
+        skel(w, "20px", "skel-v"),
+        skel("84%", "11px"),
+      )));
+    }
+
+    function renderActivitySkeleton() {
+      const container = document.getElementById("activity");
+      container.setAttribute("aria-busy", "true");
+      container.replaceChildren(
+        el("h2", {}, "Atividade ao vivo"),
+        el("ul", { class: "skel-feed", "aria-hidden": "true" },
+          [["58px", "124px", "168px"], ["58px", "146px", "140px"], ["58px", "110px", "192px"]].map(
+            ([w1, w2, w3]) => el("li", {}, skel(w1, "12px"), skel(w2, "13px"), skel(w3, "12px")),
+          ),
+        ),
+      );
+    }
+
+    function renderListSkeleton() {
+      const list = document.getElementById("list");
+      list.setAttribute("aria-busy", "true");
+      list.replaceChildren(...["62%", "54%", "68%", "48%"].map((w) =>
+        el("div", { class: "item skel-item", "aria-hidden": "true" },
+          el("div", { class: "skel-row" }, skel(w, "14px"), skel("66px", "18px", "pill")),
+          skel("82%", "11px"),
+          skel("58%", "11px"),
+        ),
+      ));
+    }
+
+    function renderDetailSkeleton() {
+      const detail = document.getElementById("detail");
+      detail.setAttribute("aria-busy", "true");
+      detail.replaceChildren(
+        el("div", { class: "card skel-detail-card", "aria-hidden": "true" },
+          el("div", { class: "skel-row" }, skel("46%", "20px"), skel("84px", "22px", "pill")),
+          skel("70%", "13px"),
+          el("div", { class: "skel-phases" },
+            Array.from({ length: 5 }, () => el("div", { class: "skel-step" },
+              skel("56%", "12px"),
+              skel("82%", "10px"),
+            )),
+          ),
+        ),
+        el("div", { class: "card skel-detail-card", "aria-hidden": "true" },
+          skel("140px", "15px"),
+          el("ul", { class: "skel-feed" },
+            [["54px", "150px", "42%"], ["54px", "180px", "36%"], ["54px", "130px", "48%"], ["54px", "164px", "30%"]].map(
+              ([w1, w2, w3]) => el("li", {}, skel(w1, "12px"), skel(w2, "13px"), skel(w3, "12px")),
+            ),
+          ),
+        ),
+      );
+    }
+
+    function renderConnectionsSkeleton() {
+      const root = document.getElementById("connections");
+      root.setAttribute("aria-busy", "true");
+      const nav = el("div", { class: "conn-nav", "aria-hidden": "true" },
+        el("h2", {}, "Conectores"),
+        ["54%", "44%", "48%", "74%"].map((w) => el("div", { class: "skel-conn-item" },
+          skel("9px", "9px", "circle"),
+          skel(w, "13px"),
+          skel("72%", "11px"),
+        )),
+      );
+      const pane = el("div", { class: "conn-pane", "aria-hidden": "true" },
+        el("div", { class: "skel-conn-form" },
+          skel("190px", "20px"),
+          skel("90%", "13px"),
+          ...[0, 1, 2].map(() => el("div", { class: "skel-field" },
+            skel("120px", "12px"),
+            skel("100%", "36px"),
+          )),
+          el("div", { class: "skel-actions" }, skel("96px", "34px"), skel("136px", "34px")),
+        ),
+      );
+      root.replaceChildren(nav, pane);
+    }
+
     async function loadInfo() {
+      const meta = document.getElementById("meta");
       try {
         const info = await getJson("/api/info");
-        document.getElementById("meta").replaceChildren(
+        meta.setAttribute("aria-busy", "false");
+        meta.replaceChildren(
           el("span", {}, "modelo: ", el("b", {}, info.model)),
           el("span", {}, "repo: ", info.repo_path),
           el("span", {}, "agentes: ", info.agents.join(", ") || "—"),
         );
-      } catch (_) { /* o indicador de conexão já mostra */ }
+      } catch (_) {
+        meta.setAttribute("aria-busy", "false");
+        if (meta.querySelector(".skel-meta")) meta.replaceChildren();
+      }
     }
 
     // Filtro da lista de incidentes. `outcome` vem dos chips; `agent` e `day` chegam por
@@ -2594,18 +2859,23 @@
 
     async function loadList() {
       const live = document.getElementById("live");
+      const list = document.getElementById("list");
       try {
         const all = (await getJson("/api/incidents?limit=200")).incidents;
+        listLoaded = true;
+        list.setAttribute("aria-busy", "false");
         renderFilters(all);
         const incidents = all.filter(matchesFilter);
         live.classList.remove("off");
-        const list = document.getElementById("list");
         if (!incidents.length) {
           selected = null;
+          renderedDetailId = null;
           list.replaceChildren(el("div", { class: "empty" }, all.length
             ? "Nenhum incidente com este filtro."
             : "Nenhum incidente ainda. Assim que a aplicação lançar um erro não tratado, ele aparece aqui."));
-          document.getElementById("detail").replaceChildren(el("div", { class: "placeholder" },
+          const detail = document.getElementById("detail");
+          detail.setAttribute("aria-busy", "false");
+          detail.replaceChildren(el("div", { class: "placeholder" },
             "Nada para mostrar ainda."));
           return;
         }
@@ -2614,7 +2884,14 @@
         }
         list.replaceChildren(...incidents.map((inc) => el("div", {
           class: `item${inc.event_id === selected ? " selected" : ""}`,
-          onclick: () => { selected = inc.event_id; openKeys.clear(); refresh(); },
+          onclick: () => {
+            if (selected !== inc.event_id) {
+              selected = inc.event_id;
+              openKeys.clear();
+              renderDetailSkeleton();
+            }
+            refresh();
+          },
         },
           el("div", { class: "row" }, el("span", { class: "exc" }, inc.exception_type), badge(inc.status)),
           el("div", { class: "where" }, `${inc.culprit_file}:${inc.culprit_function}`),
@@ -2622,6 +2899,10 @@
         )));
       } catch (_) {
         live.classList.add("off");
+        if (!listLoaded) {
+          list.setAttribute("aria-busy", "false");
+          list.replaceChildren(el("div", { class: "empty" }, "Sem resposta do daemon."));
+        }
       }
     }
 
@@ -2823,9 +3104,18 @@
     }
 
     async function loadDetail() {
-      if (!selected) return;
+      if (!selected) {
+        renderedDetailId = null;
+        return;
+      }
+      const targetId = selected;
+      if (renderedDetailId !== targetId) renderDetailSkeleton();
       try {
-        renderDetail(await getJson(`/api/incidents/${encodeURIComponent(selected)}`));
+        const detail = await getJson(`/api/incidents/${encodeURIComponent(targetId)}`);
+        if (selected !== targetId) return;
+        renderedDetailId = targetId;
+        document.getElementById("detail").setAttribute("aria-busy", "false");
+        renderDetail(detail);
       } catch (_) { /* tenta de novo no próximo ciclo */ }
     }
 
@@ -2897,6 +3187,7 @@
           () => showView("connections", "sdk")),
       ];
       const box = document.getElementById("status");
+      box.setAttribute("aria-busy", "false");
       box.replaceChildren(...tiles);
       const tab = document.getElementById("tab-connections");
       tab.classList.toggle("needs", !c.llm.ready);
@@ -2907,13 +3198,20 @@
     async function loadStatus() {
       try {
         lastStatus = await getJson("/api/status");
+        statusFailed = false;
         document.getElementById("live").classList.remove("off");
         document.getElementById("live-text").textContent = "Daemon no ar";
         renderStatus(lastStatus);
         Bot.react(lastStatus);
       } catch (_) {
+        statusFailed = true;
         document.getElementById("live").classList.add("off");
         document.getElementById("live-text").textContent = "Daemon fora do ar";
+        if (!lastStatus) {
+          const box = document.getElementById("status");
+          box.setAttribute("aria-busy", "false");
+          box.replaceChildren(tile("bad", "Daemon", "fora do ar", "sem resposta em /api/status"));
+        }
       }
     }
 
@@ -3274,9 +3572,21 @@
 
     function renderActivity() {
       const container = document.getElementById("activity");
-      const entries = activity ? activity.entries : [];
+      // Até a primeira página chegar, fica o skeleton; sem resposta do daemon, um aviso.
+      if (!activity) {
+        if (statusFailed) {
+          container.setAttribute("aria-busy", "false");
+          container.replaceChildren(
+            el("h2", {}, "Atividade ao vivo"),
+            el("div", { class: "info" }, "Sem resposta do daemon."),
+          );
+        }
+        return;
+      }
+      container.setAttribute("aria-busy", "false");
+      const entries = activity.entries;
       const running = lastStatus && lastStatus.jobs.running > 0;
-      const pager = activity && activity.pages > 1 ? el("div", { class: "pager" },
+      const pager = activity.pages > 1 ? el("div", { class: "pager" },
         el("button", { type: "button", disabled: activityPage <= 1, onclick: () => goActivity(activityPage - 1) }, "‹ Mais recentes"),
         el("span", {}, `página ${activityPage} de ${activity.pages}`),
         el("button", { type: "button", disabled: activityPage >= activity.pages, onclick: () => goActivity(activityPage + 1) }, "Mais antigos ›"),
@@ -3584,10 +3894,14 @@
 
     async function loadConnections() {
       const root = document.getElementById("connections");
+      if (!connectionsLoaded) renderConnectionsSkeleton();
       try {
         applySettings(await getJson("/api/settings"));
         sdkInfo = await getJson("/api/connections/sdk");
+        connectionsLoaded = true;
+        root.setAttribute("aria-busy", "false");
       } catch (err) {
+        root.setAttribute("aria-busy", "false");
         root.replaceChildren(el("p", { class: "intro bad" }, `Não deu para ler as configurações: ${err.message}`));
         return;
       }
@@ -4020,6 +4334,11 @@
     applyBotMode(botMode);
 
     document.getElementById("brand-mark").append(drawBot());
+    renderMetaSkeleton();
+    renderStatusSkeleton();
+    renderActivitySkeleton();
+    renderListSkeleton();
+    if (selected) renderDetailSkeleton();
     loadInfo();
     showView(view);
     setInterval(refresh, 2000);
