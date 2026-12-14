@@ -7,6 +7,8 @@ from typing import Annotated, Literal
 import yaml
 from pydantic import BaseModel, Field, StringConstraints, model_validator
 
+from repromend.schemas.proactive import ProactiveConfig
+
 DEFAULT_LLM_MODEL = "anthropic/claude-sonnet-5-5"
 # Limites de `guidance`: as regras voltam ao prompt em todo ciclo.
 MAX_GUIDANCE_RULES = 30
@@ -64,6 +66,7 @@ class AgentScopeConfig(BaseModel):
     test_commands: TestCommandsConfig
     lint_command: str | None = None
     guardrails: GuardrailsConfig = Field(default_factory=GuardrailsConfig)
+    proactive: ProactiveConfig = Field(default_factory=ProactiveConfig)
     guidance: list[Annotated[str, StringConstraints(max_length=MAX_GUIDANCE_CHARS)]] = Field(
         default_factory=list,
         max_length=MAX_GUIDANCE_RULES,
