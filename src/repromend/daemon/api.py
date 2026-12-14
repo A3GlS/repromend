@@ -2,8 +2,11 @@
 # Copyright (c) 2026 Vitor Alberto Boarreto
 
 import hashlib
+import hmac
+import json
 import logging
 import os
+import subprocess
 import threading
 import time
 from collections.abc import AsyncIterator
@@ -26,12 +29,15 @@ from repromend.daemon.auth import (
 from repromend.daemon.cooldown import CooldownStore
 from repromend.daemon.orchestrator.loop import HealingOrchestrator, HealingOutcome
 from repromend.daemon.orchestrator.manual_llm import is_manual_model
+from repromend.daemon.proactive import auditor as proactive_auditor
+from repromend.daemon.proactive.diff import collect_changesets, validate_git_ref
 from repromend.daemon.sandbox.runner import SANDBOX_LABEL, SandboxRunner, remove_orphans
 from repromend.daemon.scope.ast_mapper import build_scope_context, match_agent_for_file
 from repromend.daemon.settings import SettingsStore
 from repromend.daemon.storage import EventStore, is_safe_event_id
 from repromend.daemon.triage import external_fingerprint, triage_event
 from repromend.daemon.vcs.github_pr import GitHubPRCreator, PRResult
+from repromend.daemon.vcs.pr_commenter import post_report
 from repromend.schemas.config import (
     AgentScopeConfig,
     SandboxConfig,
@@ -687,3 +693,231 @@ def api_sdk_info(request: Request) -> dict[str, Any]:
         "last_event_at": last_event,
         "events_24h": events_24h,
     }
+
+
+# --- Modo proativo: webhook do GitHub ---
+
+GITHUB_WEBHOOK_SECRET_ENV = "REPROMEND_GITHUB_WEBHOOK_SECRET"
+MAX_WEBHOOK_BYTES = 5 * 1024 * 1024
+GIT_FETCH_TIMEOUT_SECONDS = 60
+PROACTIVE_PR_ACTIONS = frozenset({"opened", "synchronize", "reopened"})
+
+
+def _github_webhook_secret() -> str | None:
+    secret = (os.getenv(GITHUB_WEBHOOK_SECRET_ENV) or "").strip()
+    return secret or None
+
+
+def _verify_github_signature(secret: str, raw_body: bytes, signature: str | None) -> bool:
+    if not signature:
+        return False
+    expected = "sha256=" + hmac.new(secret.encode("utf-8"), raw_body, hashlib.sha256).hexdigest()
+    return hmac.compare_digest(signature.strip(), expected)
+
+
+async def _read_webhook_body(request: Request) -> bytes:
+    """Lê o corpo bruto do webhook respeitando o teto de 5 MB (mesmo sem Content-Length)."""
+    length = request.headers.get("content-length")
+    if length is not None and length.isdigit() and int(length) > MAX_WEBHOOK_BYTES:
+        raise HTTPException(status_code=413, detail="Payload do webhook grande demais.")
+    buf = bytearray()
+    async for chunk in request.stream():
+        if len(buf) + len(chunk) > MAX_WEBHOOK_BYTES:
+            raise HTTPException(status_code=413, detail="Payload do webhook grande demais.")
+        buf.extend(chunk)
+    return bytes(buf)
+
+
+def _git_fetch_commit(repo_path: Path, sha: str) -> None:
+    validate_git_ref(sha, "sha")
+    result = subprocess.run(
+        ["git", "-C", str(repo_path), "fetch", "origin", sha],
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
+        timeout=GIT_FETCH_TIMEOUT_SECONDS,
+        check=False,
+    )
+    if result.returncode != 0:
+        detail = result.stderr.strip() or f"código de saída {result.returncode}"
+        raise RuntimeError(f"git fetch origin {sha} falhou: {detail}")
+
+
+def _safe_proactive_agent_slug(agent_name: str) -> str:
+    return "".join(c if c.isalnum() or c in "-_" else "-" for c in agent_name) or "agente"
+
+
+def _save_proactive_report(
+    state_dir: Path, pr_number: int, head_sha: str, agent_name: str, report_json: str
+) -> Path:
+    proactive_dir = state_dir / "proactive"
+    proactive_dir.mkdir(parents=True, exist_ok=True)
+    slug = _safe_proactive_agent_slug(agent_name)
+    report_path = proactive_dir / f"{pr_number}-{head_sha[:12]}-{slug}.json"
+    report_path.write_text(report_json, encoding="utf-8")
+    return report_path
+
+
+def _audit_pr_background(
+    *,
+    base_sha: str,
+    head_sha: str,
+    pr_number: int,
+    repo_full_name: str | None,
+    title: str,
+) -> None:
+    for sha in (head_sha, base_sha):
+        _git_fetch_commit(REPO_PATH, sha)
+
+    config = load_scope_config(SCOPE_FILE)
+    changesets = collect_changesets(
+        REPO_PATH,
+        base_sha,
+        head_sha,
+        config,
+        repo=repo_full_name,
+        pr_number=pr_number,
+        title=title,
+    )
+    agents_by_name = {agent.name: agent for agent in config.agents}
+    model = settings.get("llm_model") or ""
+    drafts_dir = STATE_DIR / "pr_drafts"
+
+    for changeset in changesets:
+        agent = agents_by_name[changeset.agent_name]
+        if not agent.proactive.trigger_on_pr:
+            continue
+        report = proactive_auditor.audit_changeset(
+            changeset,
+            agent,
+            config.sandbox,
+            repo_path=REPO_PATH,
+            state_dir=STATE_DIR,
+            model=model,
+        )
+        _save_proactive_report(
+            STATE_DIR,
+            pr_number,
+            head_sha,
+            agent.name,
+            report.model_dump_json(indent=2),
+        )
+        try:
+            post_report(
+                report,
+                token=settings.get("github_token") or "",
+                repo=repo_full_name or settings.get("github_repo") or "",
+                dry_run=settings.get_bool("pr_dry_run"),
+                drafts_dir=drafts_dir,
+            )
+        except Exception:
+            # Se o GitHub falhar ao comentar, ainda guardamos o rascunho local.
+            logger.exception(
+                "Falha ao publicar comentário proativo do PR #%s (%s)", pr_number, agent.name
+            )
+            post_report(report, dry_run=True, drafts_dir=drafts_dir)
+
+
+def _run_proactive_job(
+    *,
+    base_sha: str,
+    head_sha: str,
+    pr_number: int,
+    repo_full_name: str | None,
+    title: str,
+) -> None:
+    """Executa a auditoria proativa do PR dividindo os slots de concorrência do daemon."""
+    try:
+        if not _job_slots.acquire(blocking=False):
+            _count_job("waiting", 1)
+            try:
+                _job_slots.acquire()
+            finally:
+                _count_job("waiting", -1)
+        _count_job("running", 1)
+        try:
+            _audit_pr_background(
+                base_sha=base_sha,
+                head_sha=head_sha,
+                pr_number=pr_number,
+                repo_full_name=repo_full_name,
+                title=title,
+            )
+        finally:
+            _count_job("running", -1)
+            _job_slots.release()
+    except Exception:
+        logger.exception("Auditoria proativa do PR #%s falhou", pr_number)
+
+
+@app.post("/webhooks/github")
+async def github_webhook(request: Request, background_tasks: BackgroundTasks) -> JSONResponse:
+    """Recebe webhooks do GitHub autenticados por HMAC-SHA256 (sem token do daemon)."""
+    secret = _github_webhook_secret()
+    if secret is None:
+        raise HTTPException(status_code=404, detail="Webhook do GitHub desativado.")
+
+    raw_body = await _read_webhook_body(request)
+    signature = request.headers.get("x-hub-signature-256")
+    if not _verify_github_signature(secret, raw_body, signature):
+        raise HTTPException(status_code=401, detail="Assinatura do webhook inválida.")
+
+    try:
+        payload = json.loads(raw_body.decode("utf-8"))
+    except (UnicodeDecodeError, ValueError):
+        raise HTTPException(status_code=400, detail="Payload JSON inválido.") from None
+    if not isinstance(payload, dict):
+        raise HTTPException(status_code=400, detail="Payload JSON deve ser um objeto.")
+
+    event_type = (request.headers.get("x-github-event") or "").strip()
+    if event_type == "ping":
+        return JSONResponse({"status": "ok"}, status_code=200)
+
+    if event_type != "pull_request":
+        return JSONResponse({"status": "ignored"}, status_code=202)
+
+    action = payload.get("action")
+    if action not in PROACTIVE_PR_ACTIONS:
+        return JSONResponse({"status": "ignored"}, status_code=202)
+
+    pr_data = payload.get("pull_request")
+    if not isinstance(pr_data, dict):
+        raise HTTPException(status_code=422, detail="Objeto pull_request ausente.")
+
+    pr_number = (
+        payload.get("number") if payload.get("number") is not None else pr_data.get("number")
+    )
+    if not isinstance(pr_number, int) or isinstance(pr_number, bool) or pr_number <= 0:
+        raise HTTPException(status_code=422, detail="Número do PR inválido.")
+
+    base_info = pr_data.get("base") if isinstance(pr_data.get("base"), dict) else {}
+    head_info = pr_data.get("head") if isinstance(pr_data.get("head"), dict) else {}
+    base_sha = base_info.get("sha")
+    head_sha = head_info.get("sha")
+    if not isinstance(base_sha, str) or not isinstance(head_sha, str):
+        raise HTTPException(status_code=422, detail="SHAs de base e head obrigatórios.")
+    try:
+        validate_git_ref(base_sha, "base_sha")
+        validate_git_ref(head_sha, "head_sha")
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from None
+
+    repo_info = payload.get("repository") if isinstance(payload.get("repository"), dict) else {}
+    repo_full_name = repo_info.get("full_name")
+    if not isinstance(repo_full_name, str) or not repo_full_name:
+        repo_full_name = None
+    title = pr_data.get("title") if isinstance(pr_data.get("title"), str) else ""
+
+    background_tasks.add_task(
+        _run_proactive_job,
+        base_sha=base_sha,
+        head_sha=head_sha,
+        pr_number=pr_number,
+        repo_full_name=repo_full_name,
+        title=title,
+    )
+    return JSONResponse(
+        {"status": "queued", "pr_number": pr_number, "head_sha": head_sha},
+        status_code=202,
+    )
