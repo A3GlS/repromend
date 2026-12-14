@@ -1,0 +1,23 @@
+name: Ideia ou melhoria
+description: Algo que o ReproMend poderia fazer.
+labels: [melhoria]
+body:
+  - type: textarea
+    id: problema
+    attributes:
+      label: Qual problema isso resolve
+      description: O que você tenta fazer hoje e onde trava.
+    validations:
+      required: true
+  - type: textarea
+    id: proposta
+    attributes:
+      label: O que você propõe
+  - type: dropdown
+    id: ajuda
+    attributes:
+      label: Você quer implementar?
+      options:
+        - Sim, eu abro o PR
+        - Talvez, com alguma orientação
+        - Não, só a ideia

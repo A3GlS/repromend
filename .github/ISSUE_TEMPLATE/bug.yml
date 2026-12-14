@@ -1,0 +1,37 @@
+name: Bug
+description: Algo não funciona como o README diz.
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Antes de abrir: **não cole chaves, tokens nem dados de produção.** Falha de segurança vai pelo relato privado (veja o SECURITY.md), não por issue.
+  - type: textarea
+    id: o-que
+    attributes:
+      label: O que aconteceu
+      description: E o que você esperava que acontecesse.
+    validations:
+      required: true
+  - type: textarea
+    id: passos
+    attributes:
+      label: Como reproduzir
+      placeholder: |
+        1. repromend serve ...
+        2. ...
+    validations:
+      required: true
+  - type: textarea
+    id: saida
+    attributes:
+      label: Saída ou log
+      description: O trecho que importa, sem segredos.
+      render: text
+  - type: input
+    id: versoes
+    attributes:
+      label: Versões
+      placeholder: "ReproMend 0.2.0, Python 3.12, Windows 11, Docker 27, modelo gemini/gemini-3.5-flash"
+    validations:
+      required: true

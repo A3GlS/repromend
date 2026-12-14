@@ -164,7 +164,7 @@ def replay(
     """Reexecuta localmente um ErrorEvent salvo para depurar prompts e correções."""
     resolved_repo = (repo_path or Path(os.getenv("REPROMEND_REPO_PATH", "."))).resolve()
     resolved_state = state_dir or Path(os.getenv("REPROMEND_STATE_DIR", ".repromend"))
-    resolved_model = model or os.getenv("LLM_MODEL", DEFAULT_LLM_MODEL)
+    resolved_model: str = model or os.getenv("LLM_MODEL") or DEFAULT_LLM_MODEL
     cfg_path = scope_file or (resolved_repo / "agent-scope.yaml")
     config = load_scope_config(cfg_path)
 

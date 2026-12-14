@@ -208,7 +208,7 @@ def _declared_match(
     hit: _Hit | None,
 ) -> str | None:
     """Devolve o host casado ('' se o serviço não declara hosts) ou None se não casou."""
-    matched_host = ""
+    matched_host: str | None = ""
     if service.hosts:
         patterns = [pattern.lower() for pattern in service.hosts]
         matched_host = next(
@@ -315,11 +315,11 @@ def triage_event(event: ErrorEvent, config: ScopeFileConfig) -> ExternalDiagnosi
         return None
     host = hosts[0] if hosts else None
     diagnosis, action = _builtin_text(hit, host)
-    service = host or ("Banco de dados" if hit.category == "database" else "Serviço externo")
+    service_name = host or ("Banco de dados" if hit.category == "database" else "Serviço externo")
     if _is_supabase(event, hosts) and hit.category != "access_denied":
-        service, action = "Supabase", SUPABASE_ACTION
+        service_name, action = "Supabase", SUPABASE_ACTION
     return ExternalDiagnosis(
-        service=service,
+        service=service_name,
         category=hit.category,
         diagnosis=diagnosis,
         action=action,

@@ -11,17 +11,33 @@ python -m venv .venv
 source .venv/bin/activate  # ou .\.venv\Scripts\Activate.ps1 no Windows
 pip install -e ".[sdk,daemon,dev]"
 ruff check .
-pytest -q
+mypy src
+pytest -q --cov=repromend
+node scripts/check_panel.mjs   # só se mexeu no painel
 ```
 
-São os mesmos comandos da CI (`.github/workflows`), que roda em Python 3.11, 3.12 e 3.13 e, à parte, os testes da demo e o `repromend smoke` na sandbox Docker. A suíte do `pytest` não precisa de Docker nem de modelo; para ver o ciclo inteiro, siga a [demo](examples/demo/README.md).
+A suíte do `pytest` não precisa de Docker nem de modelo; para ver o ciclo inteiro, siga a [demo](examples/demo/README.md). Opcional: `pip install pre-commit && pre-commit install` roda o lint antes de cada commit.
+
+## O que roda no seu PR
+
+Todo PR, inclusive de fork, passa pelos mesmos checks. Eles rodam sem acesso a segredos e com permissão só de leitura.
+
+| Check | O que confere |
+| :--- | :--- |
+| **Lint, tipos e painel** | `ruff check`, `mypy src` e a sintaxe do JavaScript do painel |
+| **Testes** | `pytest` em Python 3.11 a 3.14, com cobertura mínima de 80% |
+| **Pacote** | o wheel monta, passa no `twine check` e instala num ambiente vazio |
+| **Demo** | os testes da demo e o `repromend smoke` na sandbox Docker |
+| **Segurança** | CodeQL, `pip-audit` e revisão das dependências novas (vulnerabilidade alta ou licença GPL/AGPL barram o PR) |
+
+O merge só acontece com o check **CI ok** verde e a revisão do mantenedor. Na primeira contribuição, o GitHub pede aprovação do mantenedor antes de rodar os workflows; é normal o PR ficar parado alguns minutos esperando isso.
 
 ## Diretrizes de arquitetura para PRs
 
 1. **Desacoplamento obrigatório:** Nunca adicione lógica específica de um projeto/ERP no núcleo do pacote. Toda customização deve acontecer via `agent-scope.yaml` ou adaptadores plugáveis.
 2. **Segurança antes de conveniência:** Patches do agente nunca podem bypassar `_validate_guardrails`, nunca devem ter `auto_merge=True` por padrão e a sandbox deve manter rede isolada (`internal=True`) por padrão.
 3. **Contratos explícitos:** Toda entrada/saída de LLM, evento ou configuração deve ser modelada com Pydantic v2.
-4. **Higiene de commit:** Rode `ruff check .` e `pytest -q` antes de abrir o Pull Request. Use mensagens no padrão Conventional Commits (`feat:`, `fix:`, `docs:`, `refactor:`, `test:`).
+4. **Higiene de commit:** Rode os comandos do setup acima antes de abrir o Pull Request; um PR com teste novo para o que mudou é revisado mais rápido. Use mensagens no padrão Conventional Commits (`feat:`, `fix:`, `docs:`, `refactor:`, `test:`).
 
 ## Onde contribuir
 

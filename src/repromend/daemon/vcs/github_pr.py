@@ -171,7 +171,7 @@ class GitHubPRCreator:
         self.repo_full_name = (
             repo_full_name if repo_full_name is not None else os.getenv("GITHUB_REPO")
         )
-        self.base_branch = base_branch or os.getenv("GITHUB_BASE_BRANCH", "main")
+        self.base_branch: str = base_branch or os.getenv("GITHUB_BASE_BRANCH") or "main"
         self.dry_run = (
             dry_run
             if dry_run is not None

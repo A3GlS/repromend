@@ -97,10 +97,12 @@ class ReproMendMiddleware:
         token: str | None = None,
     ) -> None:
         self.app = app
-        self.daemon_url = daemon_url or os.getenv("REPROMEND_DAEMON_URL", DEFAULT_DAEMON_URL)
+        self.daemon_url: str = (
+            daemon_url or os.getenv("REPROMEND_DAEMON_URL") or DEFAULT_DAEMON_URL
+        )
         self.app_root = Path(app_root or os.getcwd()).resolve()
         self.environment = environment
-        self.commit_sha = commit_sha or os.getenv("REPROMEND_COMMIT_SHA", "HEAD")
+        self.commit_sha: str = commit_sha or os.getenv("REPROMEND_COMMIT_SHA") or "HEAD"
         self.redact_fields = set(redact_fields or [])
         self.max_body_bytes = max_body_bytes
         self.enabled = (
