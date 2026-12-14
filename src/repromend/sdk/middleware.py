@@ -31,6 +31,9 @@ ASGIApp = Callable[
     Awaitable[None],
 ]
 
+# 127.0.0.1, não localhost: no Windows, localhost tenta o IPv6 antes e pode estourar o timeout.
+DEFAULT_DAEMON_URL = "http://127.0.0.1:8787/events"
+SEND_TIMEOUT = 2.0
 MAX_CAUSES = 5
 MAX_CAUSE_MESSAGE = 1000
 
@@ -94,9 +97,7 @@ class ReproMendMiddleware:
         token: str | None = None,
     ) -> None:
         self.app = app
-        self.daemon_url = daemon_url or os.getenv(
-            "REPROMEND_DAEMON_URL", "http://localhost:8787/events"
-        )
+        self.daemon_url = daemon_url or os.getenv("REPROMEND_DAEMON_URL", DEFAULT_DAEMON_URL)
         self.app_root = Path(app_root or os.getcwd()).resolve()
         self.environment = environment
         self.commit_sha = commit_sha or os.getenv("REPROMEND_COMMIT_SHA", "HEAD")
@@ -198,12 +199,25 @@ class ReproMendMiddleware:
         task.add_done_callback(self._background_tasks.discard)
 
     async def _send_event(self, event: ErrorEvent) -> None:
+        # Falha no daemon jamais pode afetar a aplicação: só registra uma linha, sem o evento.
         try:
-            async with httpx.AsyncClient(timeout=2.0) as client:
+            async with httpx.AsyncClient(timeout=SEND_TIMEOUT) as client:
                 headers = {"Authorization": f"Bearer {self.token}"} if self.token else {}
-                await client.post(
+                response = await client.post(
                     self.daemon_url, json=event.model_dump(mode="json"), headers=headers
                 )
-        except Exception:
-            # Falha no daemon jamais pode afetar a estabilidade da aplicação alvo
+        except Exception as exc:
+            logger.warning(
+                "ReproMend: evento %s não chegou ao daemon em %s: %s",
+                event.event_id,
+                self.daemon_url,
+                type(exc).__name__,
+            )
             return
+        if response.status_code >= 400:
+            logger.warning(
+                "ReproMend: daemon em %s recusou o evento %s: HTTP %s",
+                self.daemon_url,
+                event.event_id,
+                response.status_code,
+            )

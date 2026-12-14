@@ -43,7 +43,6 @@ repromend serve
 .\.venv\Scripts\Activate.ps1
 cd $env:TEMP\repromend-demo
 $env:REPROMEND_ENABLED = "true"
-$env:REPROMEND_DAEMON_URL = "http://127.0.0.1:8787/events"
 $env:REPROMEND_COMMIT_SHA = git rev-parse HEAD
 python -m uvicorn app.main:app --port 8010
 ```

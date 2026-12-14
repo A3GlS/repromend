@@ -231,14 +231,13 @@ Suba a aplicação a partir da raiz do repositório, com o SDK ligado:
 ```powershell
 cd C:\caminho\do\seu-app
 $env:REPROMEND_ENABLED = "true"
-$env:REPROMEND_DAEMON_URL = "http://127.0.0.1:8787/events"
 $env:REPROMEND_COMMIT_SHA = git rev-parse HEAD
 uvicorn app.main:app --port 8000
 ```
 
 - O middleware só age com `REPROMEND_ENABLED=true`. Use em desenvolvimento ou *staging*: o evento leva o stack trace e a requisição (já redigida).
 - `REPROMEND_COMMIT_SHA` é o commit que a aplicação está rodando; a sandbox reproduz o erro nele. Sem a variável, vale o `HEAD` do repositório na hora do ciclo.
-- `REPROMEND_DAEMON_URL` é o endereço do daemon. O padrão é `http://localhost:8787/events`, mas no Windows `localhost` pode tentar o IPv6 antes e atrasar a conexão, e o SDK desiste do envio, sem aviso, se o daemon não responde em 2 s. Por isso o exemplo usa `127.0.0.1`.
+- `REPROMEND_DAEMON_URL` é o endereço do daemon. O padrão, `http://127.0.0.1:8787/events`, serve quando o daemon roda na mesma máquina; defina a variável só se ele estiver noutro endereço. Prefira um IP a `localhost`: no Windows, `localhost` pode tentar o IPv6 antes e atrasar a conexão, e o SDK desiste do envio se o daemon não responde em 2 s. Quando o envio falha, o SDK registra um aviso no log da aplicação (logger `repromend.sdk`), sem afetar a resposta.
 - `REPROMEND_TOKEN` é o mesmo token do daemon, se você definiu um.
 - O SDK calcula o caminho dos arquivos do stack trace a partir da pasta em que a aplicação roda, e é esse caminho que precisa casar com `owner_paths`. Se a aplicação não roda da raiz do repositório, passe `app_root=r"C:\caminho\do\seu-app"` ao middleware.
 

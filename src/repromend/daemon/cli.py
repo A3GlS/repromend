@@ -55,8 +55,8 @@ agents:
 
 @app.command()
 def init(output: Path | None = None) -> None:
-    target = output or Path("agent-scope.yaml")
     """Gera um arquivo agent-scope.yaml inicial."""
+    target = output or Path("agent-scope.yaml")
     if target.exists():
         typer.echo(f"Arquivo já existe: {target}", err=True)
         raise typer.Exit(code=1)
