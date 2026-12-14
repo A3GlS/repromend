@@ -21,6 +21,8 @@ def test_reusable_workflow_contract_and_security() -> None:
     assert "model" in call["inputs"]
     assert "python-version" in call["inputs"]
     assert "llm_api_key" in call["secrets"]
+    assert call["inputs"]["repromend-ref"]["required"] is True
+    assert "default" not in call["inputs"]["repromend-ref"]
 
     assert data["permissions"] == {"contents": "read", "pull-requests": "write"}
 
@@ -34,9 +36,15 @@ def test_reusable_workflow_contract_and_security() -> None:
     assert "secrets." not in audit_step["run"]
     assert audit_step["env"]["LLM_API_KEY"] == "${{ secrets.llm_api_key }}"
     assert "--comment" in audit_step["run"]
-    assert "github.event.pull_request.base.sha" in audit_step["run"]
-    assert "github.event.pull_request.head.sha" in audit_step["run"]
-    assert "github.event.pull_request.number" in audit_step["run"]
+    # Dados do evento entram por variável de ambiente, nunca interpolados no script.
+    assert "${{" not in audit_step["run"]
+    assert audit_step["env"]["BASE_SHA"] == "${{ github.event.pull_request.base.sha }}"
+    assert audit_step["env"]["HEAD_SHA"] == "${{ github.event.pull_request.head.sha }}"
+    assert audit_step["env"]["PR_NUMBER"] == "${{ github.event.pull_request.number }}"
+
+    install = next(s for s in steps if "pip install" in str(s.get("run", "")))
+    assert "@main" not in install["run"] and "${{" not in install["run"]
+    assert install["env"]["REPROMEND_REF"] == "${{ inputs.repromend-ref }}"
 
 
 def test_proactive_example_readme_exists_and_references_workflow() -> None:

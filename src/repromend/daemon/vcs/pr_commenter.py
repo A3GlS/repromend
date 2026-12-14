@@ -5,6 +5,7 @@
 import os
 import re
 from pathlib import Path
+from typing import Any
 
 from pydantic import BaseModel
 
@@ -27,6 +28,11 @@ class CommentResult(BaseModel):
     comment_url: str | None = None
     draft_path: str | None = None
     message: str
+
+
+def comment_marker(agent_name: str) -> str:
+    """Marca invisível que identifica o comentário de um agente para ser atualizado depois."""
+    return f"<!-- repromend-proactive:{_safe_filename_part(agent_name)} -->"
 
 
 def _safe_filename_part(value: str) -> str:
@@ -95,6 +101,7 @@ def format_report(report: ProactiveReport) -> str:
     head_short = report.head_sha[:8]
 
     sections = [
+        comment_marker(report.agent_name),
         f"## ReproMend Proativo — {md_code(report.agent_name)}",
         "",
         f"**Escopo analisado:** {pr_label} ({md_code(base_short)}..{md_code(head_short)})",
@@ -154,8 +161,25 @@ def post_report(
     resolved_drafts = Path(drafts_dir)
     body = format_report(report)
 
+    can_post = bool(
+        not resolved_dry_run and resolved_token and resolved_repo and report.pr_number is not None
+    )
+
     if report.status == "clean" or not report.findings:
         draft_file = _write_draft(resolved_drafts, report, body)
+        # Sem achados não abre comentário novo. Se um push anterior tinha achados, o
+        # comentário daquela vez é atualizado, para não ficar um bug que já foi corrigido.
+        if can_post:
+            pull = _get_pull(str(resolved_token), str(resolved_repo), int(report.pr_number or 0))
+            previous = _find_comment(pull, report.agent_name)
+            if previous is not None:
+                previous.edit(body)
+                return CommentResult(
+                    posted=True,
+                    comment_url=getattr(previous, "html_url", None),
+                    draft_path=str(draft_file),
+                    message=f"Comentário do PR #{report.pr_number} atualizado: sem achados.",
+                )
         return CommentResult(
             posted=False,
             dry_run=resolved_dry_run,
@@ -166,7 +190,7 @@ def post_report(
             ),
         )
 
-    if resolved_dry_run or not resolved_token or not resolved_repo or report.pr_number is None:
+    if not can_post:
         draft_file = _write_draft(resolved_drafts, report, body)
         if resolved_dry_run:
             reason = "Modo dry-run ativo."
@@ -181,16 +205,35 @@ def post_report(
             message=f"{reason} Rascunho salvo em {draft_file}.",
         )
 
-    from github import Auth, Github
-
-    gh = Github(auth=Auth.Token(resolved_token))
-    gh_repo = gh.get_repo(resolved_repo)
-    pull = gh_repo.get_pull(report.pr_number)
-    comment = pull.create_issue_comment(body)
+    pull = _get_pull(str(resolved_token), str(resolved_repo), int(report.pr_number or 0))
+    # Cada push no PR roda a auditoria de novo: atualiza o comentário do agente em vez de
+    # empilhar um novo a cada vez.
+    previous = _find_comment(pull, report.agent_name)
+    if previous is not None:
+        previous.edit(body)
+        comment = previous
+        message = f"Comentário do PR #{report.pr_number} atualizado."
+    else:
+        comment = pull.create_issue_comment(body)
+        message = f"Comentário publicado no PR #{report.pr_number}."
 
     return CommentResult(
         posted=True,
         dry_run=False,
         comment_url=getattr(comment, "html_url", None),
-        message=f"Comentário publicado no PR #{report.pr_number}.",
+        message=message,
     )
+
+
+def _get_pull(token: str, repo: str, pr_number: int) -> Any:
+    from github import Auth, Github
+
+    return Github(auth=Auth.Token(token)).get_repo(repo).get_pull(pr_number)
+
+
+def _find_comment(pull: Any, agent_name: str) -> Any | None:
+    marker = comment_marker(agent_name)
+    for comment in pull.get_issue_comments():
+        if marker in (comment.body or ""):
+            return comment
+    return None

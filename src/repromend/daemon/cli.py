@@ -273,7 +273,7 @@ def audit_pr(
     """Audita as alterações de um Pull Request nos agentes com modo proativo ativo."""
     resolved_repo = (repo_path or Path(os.getenv("REPROMEND_REPO_PATH", "."))).resolve()
     resolved_state = state_dir or Path(os.getenv("REPROMEND_STATE_DIR", ".repromend"))
-    resolved_model = model or os.getenv("LLM_MODEL", DEFAULT_LLM_MODEL)
+    resolved_model: str = model or os.getenv("LLM_MODEL") or DEFAULT_LLM_MODEL
     env_scope = os.getenv("REPROMEND_SCOPE_FILE")
     cfg_path = scope_file or (
         Path(env_scope) if env_scope else (resolved_repo / "agent-scope.yaml")

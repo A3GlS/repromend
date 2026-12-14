@@ -250,16 +250,21 @@ def test_webhook_background_fetches_audits_saves_report_and_respects_trigger_on_
     monkeypatch.setattr(api, "REPO_PATH", repo)
     monkeypatch.setattr(api, "SCOPE_FILE", scope)
     monkeypatch.setattr(api, "STATE_DIR", state_dir)
-    monkeypatch.setattr(api, "settings", SettingsStore(state_dir / "settings.json"))
+    store = SettingsStore(state_dir / "settings.json")
+    # Chave e URL salvas pelo painel, não no ambiente: precisam chegar ao orquestrador.
+    store.update({"llm_api_key": "chave-falsa-do-painel", "llm_api_base": "http://llm.local"})
+    monkeypatch.setattr(api, "settings", store)
     monkeypatch.delenv("GITHUB_TOKEN", raising=False)
 
     fetched: list[str] = []
     monkeypatch.setattr(api, "_git_fetch_commit", lambda rp, sha: fetched.append(sha))
 
     audited: list[str] = []
+    orchestrators: list[Any] = []
 
     def fake_audit(changeset: PRChangeSet, *args: Any, **kwargs: Any) -> ProactiveReport:
         audited.append(changeset.agent_name)
+        orchestrators.append(kwargs.get("orchestrator"))
         return ProactiveReport(
             agent_name=changeset.agent_name,
             base_sha=changeset.base_sha,
@@ -292,6 +297,8 @@ def test_webhook_background_fetches_audits_saves_report_and_respects_trigger_on_
     assert fetched == [head_sha, base_sha]
     # pedidos tem trigger_on_pr=false, então só estoque é auditado pelo webhook.
     assert audited == ["estoque"]
+    assert orchestrators[0].api_key == "chave-falsa-do-painel"
+    assert orchestrators[0].api_base == "http://llm.local"
     report_file = state_dir / "proactive" / f"55-{head_sha[:12]}-estoque.json"
     assert report_file.is_file()
     saved = json.loads(report_file.read_text(encoding="utf-8"))
@@ -324,3 +331,27 @@ def test_proactive_job_waits_for_job_slots(monkeypatch: pytest.MonkeyPatch) -> N
     slots.release()
     worker.join(timeout=5)
     assert ran.is_set()
+
+
+def test_webhook_ignores_pr_from_other_repository(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # O mesmo segredo pode estar em outro repositório; o daemon só cuida do configurado.
+    api.settings.update({"github_repo": "outro/projeto"})
+    received: list[dict[str, Any]] = []
+    monkeypatch.setattr(api, "_run_proactive_job", lambda **kwargs: received.append(kwargs))
+
+    body = _pr_payload()
+    response = client.post(
+        "/webhooks/github",
+        content=body,
+        headers={
+            "Content-Type": "application/json",
+            "X-GitHub-Event": "pull_request",
+            "X-Hub-Signature-256": _sign(body),
+        },
+    )
+
+    assert response.status_code == 202
+    assert response.json()["status"] == "ignored"
+    assert received == []

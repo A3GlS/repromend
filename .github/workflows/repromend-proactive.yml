@@ -3,6 +3,13 @@ name: ReproMend Proativo (PR)
 on:
   workflow_call:
     inputs:
+      repromend-ref:
+        description: >-
+          Versão do ReproMend a instalar: uma tag (ex.: v0.3.0) ou o SHA de um commit.
+          Use a mesma do `uses: ...@` que chama este workflow. Nunca `main`: a CI do seu
+          repositório rodaria, com a chave do modelo, o que estivesse na main naquele dia.
+        required: true
+        type: string
       model:
         description: "Modelo LiteLLM no formato provedor/modelo (ex.: gemini/gemini-3.5-flash)"
         required: false
@@ -16,7 +23,9 @@ on:
     secrets:
       llm_api_key:
         description: "Chave de API do provedor configurado em inputs.model"
-        required: true
+        # Não obrigatório: em PR vindo de fork o GitHub não repassa segredos, e a auditoria
+        # é pulada com um aviso em vez de falhar o check.
+        required: false
 
 permissions:
   contents: read
@@ -26,27 +35,57 @@ jobs:
   audit-pr:
     name: Auditoria proativa do PR
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     steps:
+      - name: Confere a chave do modelo
+        id: key
+        shell: bash
+        env:
+          LLM_API_KEY: ${{ secrets.llm_api_key }}
+        run: |
+          if [ -z "$LLM_API_KEY" ]; then
+            echo "::notice::Sem a chave do modelo (PR de fork ou segredo não cadastrado): auditoria pulada."
+            echo "ok=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "ok=true" >> "$GITHUB_OUTPUT"
+          fi
+
       - name: Checkout com histórico completo
+        if: steps.key.outputs.ok == 'true'
         uses: actions/checkout@v4
         with:
           fetch-depth: 0
 
       - name: Configura Python
+        if: steps.key.outputs.ok == 'true'
         uses: actions/setup-python@v5
         with:
           python-version: ${{ inputs.python-version }}
 
       - name: Instala o ReproMend
-        run: pip install --no-cache-dir "repromend[daemon] @ git+https://github.com/Boarreto/repromend.git@main"
+        if: steps.key.outputs.ok == 'true'
+        shell: bash
+        env:
+          REPROMEND_REF: ${{ inputs.repromend-ref }}
+        run: |
+          set -euo pipefail
+          if ! [[ "$REPROMEND_REF" =~ ^[A-Za-z0-9][A-Za-z0-9._/-]{0,99}$ ]] || [ "$REPROMEND_REF" = "main" ]; then
+            echo "::error::repromend-ref inválido: use uma tag de versão ou o SHA de um commit."
+            exit 1
+          fi
+          pip install --no-cache-dir "repromend[daemon] @ git+https://github.com/Boarreto/repromend.git@${REPROMEND_REF}"
 
       - name: Audita Pull Request
+        if: steps.key.outputs.ok == 'true'
         shell: bash
         env:
           LLM_MODEL: ${{ inputs.model }}
           LLM_API_KEY: ${{ secrets.llm_api_key }}
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           GITHUB_REPO: ${{ github.repository }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
         run: |
           set -euo pipefail
           # Repassa a chave para a variável esperada pelo provedor no LiteLLM sem escrevê-la em log.
@@ -56,8 +95,8 @@ jobs:
             openai/*)    export OPENAI_API_KEY="$LLM_API_KEY" ;;
           esac
           repromend audit-pr \
-            --base "${{ github.event.pull_request.base.sha }}" \
-            --head "${{ github.event.pull_request.head.sha }}" \
-            --pr-number "${{ github.event.pull_request.number }}" \
+            --base "$BASE_SHA" \
+            --head "$HEAD_SHA" \
+            --pr-number "$PR_NUMBER" \
             --model "$LLM_MODEL" \
             --comment

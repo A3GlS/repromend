@@ -703,6 +703,10 @@ GIT_FETCH_TIMEOUT_SECONDS = 60
 PROACTIVE_PR_ACTIONS = frozenset({"opened", "synchronize", "reopened"})
 
 
+def _as_dict(value: Any) -> dict[str, Any]:
+    return value if isinstance(value, dict) else {}
+
+
 def _github_webhook_secret() -> str | None:
     secret = (os.getenv(GITHUB_WEBHOOK_SECRET_ENV) or "").strip()
     return secret or None
@@ -788,6 +792,19 @@ def _audit_pr_background(
         agent = agents_by_name[changeset.agent_name]
         if not agent.proactive.trigger_on_pr:
             continue
+        # Mesmo orquestrador do ciclo normal: a chave e a URL salvas no painel, o timeout e
+        # as novas tentativas só chegam ao modelo por ele.
+        runner = SandboxRunner(REPO_PATH, instance=SANDBOX_INSTANCE)
+        orchestrator = HealingOrchestrator(
+            model=model,
+            runner=runner,
+            state_dir=STATE_DIR,
+            api_base=settings.get("llm_api_base"),
+            llm_timeout_seconds=LLM_TIMEOUT_SECONDS,
+            api_key=settings.get("llm_api_key"),
+            llm_retries=LLM_RETRIES,
+            llm_retry_wait_seconds=LLM_RETRY_WAIT_SECONDS,
+        )
         report = proactive_auditor.audit_changeset(
             changeset,
             agent,
@@ -795,6 +812,8 @@ def _audit_pr_background(
             repo_path=REPO_PATH,
             state_dir=STATE_DIR,
             model=model,
+            runner=runner,
+            orchestrator=orchestrator,
         )
         _save_proactive_report(
             STATE_DIR,
@@ -807,7 +826,7 @@ def _audit_pr_background(
             post_report(
                 report,
                 token=settings.get("github_token") or "",
-                repo=repo_full_name or settings.get("github_repo") or "",
+                repo=settings.get("github_repo") or "",
                 dry_run=settings.get_bool("pr_dry_run"),
                 drafts_dir=drafts_dir,
             )
@@ -891,8 +910,8 @@ async def github_webhook(request: Request, background_tasks: BackgroundTasks) ->
     if not isinstance(pr_number, int) or isinstance(pr_number, bool) or pr_number <= 0:
         raise HTTPException(status_code=422, detail="Número do PR inválido.")
 
-    base_info = pr_data.get("base") if isinstance(pr_data.get("base"), dict) else {}
-    head_info = pr_data.get("head") if isinstance(pr_data.get("head"), dict) else {}
+    base_info = _as_dict(pr_data.get("base"))
+    head_info = _as_dict(pr_data.get("head"))
     base_sha = base_info.get("sha")
     head_sha = head_info.get("sha")
     if not isinstance(base_sha, str) or not isinstance(head_sha, str):
@@ -903,11 +922,19 @@ async def github_webhook(request: Request, background_tasks: BackgroundTasks) ->
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from None
 
-    repo_info = payload.get("repository") if isinstance(payload.get("repository"), dict) else {}
-    repo_full_name = repo_info.get("full_name")
+    repo_full_name = _as_dict(payload.get("repository")).get("full_name")
     if not isinstance(repo_full_name, str) or not repo_full_name:
         repo_full_name = None
-    title = pr_data.get("title") if isinstance(pr_data.get("title"), str) else ""
+    # O segredo do webhook pode estar em mais de um repositório (ou na organização). Só o
+    # repositório que o daemon guarda em REPROMEND_REPO_PATH é auditado e comentado.
+    configured_repo = (settings.get("github_repo") or "").strip()
+    if configured_repo and (repo_full_name or "").lower() != configured_repo.lower():
+        return JSONResponse(
+            {"status": "ignored", "reason": "repositório diferente do configurado"},
+            status_code=202,
+        )
+    raw_title = pr_data.get("title")
+    title = raw_title if isinstance(raw_title, str) else ""
 
     background_tasks.add_task(
         _run_proactive_job,

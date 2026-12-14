@@ -71,7 +71,14 @@ def _make_repo(tmp_path: Path, *, fail_check: bool = False) -> Path:
     return repo
 
 
-def test_audit_pr_exits_2_when_core_not_implemented(tmp_path: Path) -> None:
+def test_audit_pr_exits_2_when_core_not_implemented(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # O núcleo já existe; o dublê simula uma instalação em que ele ainda não está pronto.
+    def not_ready(*_args: Any, **_kwargs: Any) -> ProactiveReport:
+        raise NotImplementedError("núcleo fora desta versão")
+
+    monkeypatch.setattr(proactive_auditor, "audit_changeset", not_ready)
     repo = _make_repo(tmp_path)
     state = tmp_path / "state"
 
