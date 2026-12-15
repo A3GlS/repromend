@@ -21,6 +21,7 @@ from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
 from pydantic import BaseModel
 
+from repromend import __version__
 from repromend.daemon import alerts
 from repromend.daemon.alerts import build_alert, notify
 from repromend.daemon.auth import (
@@ -102,7 +103,7 @@ async def lifespan(_: FastAPI) -> AsyncIterator[None]:
     yield
 
 
-app = FastAPI(title="ReproMend Daemon", version="0.2.0", lifespan=lifespan)
+app = FastAPI(title="ReproMend Daemon", version=__version__, lifespan=lifespan)
 cooldown_store = CooldownStore(STATE_DIR / "state.db")
 event_store = EventStore(STATE_DIR)
 # Modelo, GitHub e alertas: o que o painel salvou vence o ambiente (ver settings.py).
@@ -340,7 +341,7 @@ def _save_new_event(event: ErrorEvent) -> None:
 
 @app.get("/health")
 def health() -> dict[str, str]:
-    return {"status": "ok", "version": "0.2.0"}
+    return {"status": "ok", "version": __version__}
 
 
 @app.get("/incidents", dependencies=PROTECTED)
@@ -492,7 +493,7 @@ def info() -> dict[str, Any]:
     except SCOPE_ERRORS:
         agents = []
     return {
-        "version": "0.2.0",
+        "version": __version__,
         "repo_path": str(REPO_PATH),
         "state_dir": str(STATE_DIR.resolve()),
         "model": settings.get("llm_model"),

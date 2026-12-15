@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "repromend"
-version = "0.2.0"
+dynamic = ["version"]
 description = "Open-source scoped real-time debugging agent with self-healing Pull Requests"
 readme = "README.md"
 license = { file = "LICENSE" }
@@ -51,6 +51,9 @@ Issues = "https://github.com/Boarreto/repromend/issues"
 
 [project.scripts]
 repromend = "repromend.daemon.cli:app"
+
+[tool.hatch.version]
+path = "src/repromend/__init__.py"
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/repromend"]

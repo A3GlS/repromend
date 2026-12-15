@@ -12,7 +12,7 @@ Instead of exposing your entire repository to a generic agent, you assign **spec
 
 ---
 
-## Status — v0.2.0, pre-release
+## Status — v0.3.0, pre-release
 
 The full healing cycle has already run on a real incident in a pilot ERP (Python/FastAPI + PostgreSQL): the SDK captured the error, the module agent reproduced the bug in a failing test (RED), the fix passed lint, reproduction, unit, and contract tests inside the sandbox (GREEN), and the PR draft was generated. In the [demo](examples/demo/), the same cycle opened a real Pull Request on GitHub containing both the regression test and the fix.
 
