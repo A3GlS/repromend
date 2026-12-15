@@ -335,8 +335,8 @@ def list_incidents(limit: int = 20) -> dict[str, list[dict[str, Any]]]:
     return {"incidents": event_store.list_recent_outcomes(limit=limit)}
 
 
-@app.post("/events", status_code=202, dependencies=PROTECTED)
-def ingest_event(event: ErrorEvent, background_tasks: BackgroundTasks) -> dict[str, str]:
+def enqueue_error_event(event: ErrorEvent, background_tasks: BackgroundTasks) -> dict[str, str]:
+    """Caminho comum de ingestão: valida id, faz triagem, cooldown, grava e enfileira."""
     if not is_safe_event_id(event.event_id):
         raise HTTPException(status_code=422, detail="event_id inválido")
     if event_store.has_event(event.event_id):
@@ -380,6 +380,11 @@ def ingest_event(event: ErrorEvent, background_tasks: BackgroundTasks) -> dict[s
     event_store.append_progress(event.event_id, "received", {"agent": agent.name})
     background_tasks.add_task(_run_healing_job, event)
     return {"status": "queued", "agent": agent.name, "event_id": event.event_id}
+
+
+@app.post("/events", status_code=202, dependencies=PROTECTED)
+def ingest_event(event: ErrorEvent, background_tasks: BackgroundTasks) -> dict[str, str]:
+    return enqueue_error_event(event, background_tasks)
 
 
 # --- Painel (/ui) ---
