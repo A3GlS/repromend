@@ -3,7 +3,7 @@ from pathlib import Path
 import pytest
 
 from repromend.daemon.orchestrator.loop import HealingOutcome
-from repromend.daemon.storage import EventStore
+from repromend.daemon.storage import EventStore, load_event_file
 from repromend.daemon.vcs.github_pr import GitHubPRCreator, build_branch_name, build_pr_description
 from repromend.schemas.events import ErrorEvent, StackFrame
 
@@ -32,7 +32,7 @@ def test_event_store_roundtrip_and_outcome_listing(tmp_path: Path) -> None:
     event = _sample_event()
     saved_path = store.save_event(event)
 
-    loaded_by_path = store.load_event(saved_path)
+    loaded_by_path = load_event_file(saved_path)
     loaded_by_id = store.load_event(event.event_id)
     assert loaded_by_path.event_id == event.event_id
     assert loaded_by_id.fingerprint == event.fingerprint

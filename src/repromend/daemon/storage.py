@@ -75,17 +75,10 @@ class EventStore:
             fh.write(event.model_dump_json(indent=2))
         return target
 
-    def load_event(self, path_or_id: str | Path) -> ErrorEvent:
-        """Carrega pelo `event_id` ou, só se vier um `Path`, por um arquivo qualquer.
-
-        Texto é sempre id: um id vindo de fora nunca é lido como caminho do disco. Quem
-        quer abrir um arquivo (o `repromend replay`) passa um `Path` de propósito.
-        """
-        if isinstance(path_or_id, Path):
-            candidate = path_or_id
-        else:
-            candidate = self._path(self.events_dir, path_or_id, ".json")
-        return ErrorEvent.model_validate_json(candidate.read_text(encoding="utf-8"))
+    def load_event(self, event_id: str) -> ErrorEvent:
+        """Carrega um evento guardado. Um id vindo de fora nunca é lido como caminho do disco."""
+        path = self._path(self.events_dir, event_id, ".json")
+        return ErrorEvent.model_validate_json(path.read_text(encoding="utf-8"))
 
     def save_outcome(
         self,
@@ -274,6 +267,15 @@ class EventStore:
                 }
             )
         return exchanges
+
+
+def load_event_file(path: Path) -> ErrorEvent:
+    """Carrega um evento de um arquivo qualquer do disco.
+
+    Só para a linha de comando (`repromend replay`), em que o caminho é de quem roda o
+    comando. As rotas da API usam `EventStore.load_event`, que só aceita `event_id`.
+    """
+    return ErrorEvent.model_validate_json(path.read_text(encoding="utf-8"))
 
 
 def _read_text(path: Path) -> str:

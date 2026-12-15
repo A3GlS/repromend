@@ -18,7 +18,7 @@ from repromend.daemon.proactive import auditor as proactive_auditor
 from repromend.daemon.proactive.diff import collect_changesets
 from repromend.daemon.sandbox.runner import SandboxRunner
 from repromend.daemon.scope.ast_mapper import build_scope_context, match_agent_for_file
-from repromend.daemon.storage import EventStore
+from repromend.daemon.storage import EventStore, load_event_file
 from repromend.daemon.triage import triage_event
 from repromend.daemon.vcs.github_pr import GitHubPRCreator
 from repromend.daemon.vcs.pr_commenter import CommentResult, post_report
@@ -178,7 +178,7 @@ def replay(
     store = EventStore(resolved_state)
     # Arquivo que existe é lido como arquivo; qualquer outra coisa é um event_id.
     as_file = Path(event_file)
-    event = store.load_event(as_file if as_file.is_file() else str(event_file))
+    event = load_event_file(as_file) if as_file.is_file() else store.load_event(str(event_file))
     agent = match_agent_for_file(event.culprit_file, config)
 
     diagnosis = None if skip_triage else triage_event(event, config)
