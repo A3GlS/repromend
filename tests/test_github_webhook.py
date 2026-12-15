@@ -285,6 +285,8 @@ def test_webhook_background_fetches_audits_saves_report_and_respects_trigger_on_
         )
 
     monkeypatch.setattr(proactive_auditor, "audit_changeset", fake_audit)
+    # O SandboxRunner de verdade conecta no Docker ao ser criado; a suíte roda sem Docker.
+    monkeypatch.setattr(api, "SandboxRunner", lambda *_args, **_kwargs: object())
 
     api._run_proactive_job(
         base_sha=base_sha,
