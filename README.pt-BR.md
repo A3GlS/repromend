@@ -18,19 +18,20 @@ O ciclo completo já rodou num incidente real do ERP piloto (Python/FastAPI + Po
 
 Com um modelo de API (Gemini, via LiteLLM), o ciclo rodou de ponta a ponta num projeto de teste com três módulos e um bug em cada: o modelo escreveu o teste de reprodução, a correção passou na sandbox e o rascunho do PR saiu sem intervenção. As primeiras rodadas mostraram que um teste que só chama a função deixa passar uma correção que esconde o erro; desde então o teste precisa conferir o resultado esperado e é recusado sem `assert` nem `pytest.raises`.
 
-Ainda não validado de ponta a ponta: o ciclo com um modelo local (Ollama). No piloto e na demo, as respostas foram dadas no **modo manual**.
+Ainda não validado de ponta a ponta: o ciclo com um modelo local (Ollama) e o **modo proativo em PRs** de ponta a ponta com Docker, modelo e Pull Request reais no GitHub (issue #4). No piloto e na demo, as respostas foram dadas no **modo manual**.
 
 O que existe hoje:
 
 - **SDK (`repromend.sdk`):** middleware ASGI que captura exceções não tratadas, redige campos sensíveis e envia o evento ao daemon sem atrasar a aplicação.
-- **Daemon (`repromend.daemon`):** `POST /events`, deduplicação por fingerprint com cooldown, histórico em `.repromend/` e acesso por token.
+- **Daemon (`repromend.daemon`):** `POST /events`, deduplicação por fingerprint com cooldown, histórico em `.repromend/`, acesso por token e ingestão de webhooks de PR do GitHub (`POST /webhooks/github`).
 - **Contexto por módulo:** cada agente declara `owner_paths` e `read_only_context` no `agent-scope.yaml`; o modelo recebe o código do módulo (o arquivo do erro sempre primeiro) e só as assinaturas públicas das dependências.
 - **Sandbox:** clone no `commit_sha` do incidente, rede Docker `internal=True`, `cap_drop=ALL`, Postgres efêmero em `tmpfs` e limite de tempo por comando.
 - **Loop RED/GREEN:** saídas estruturadas (Pydantic) via LiteLLM, reprodução obrigatória, guardrails de escopo e memória de invariantes por módulo.
+- **Modo proativo em PRs (`repromend audit-pr`):** audita o diff de um Pull Request por módulo usando a memória de invariantes e testes de borda na sandbox antes do merge, pela CLI, por webhook do GitHub ou por GitHub Action reutilizável ([`examples/proactive/`](examples/proactive/README.md)).
 - **Triagem de falhas externas:** timeout, limite de requisições (HTTP 429), provedor fora do ar, acesso bloqueado e banco inacessível (como um Supabase gratuito pausado) não são tratados como bug: viram um diagnóstico com a ação a tomar, sem modelo, sandbox nem PR.
 - **Entrega:** PR no GitHub com o teste de regressão e o patch, ou rascunho local em modo *dry-run*.
 - **Alertas:** um aviso por incidente (falha externa, correção pronta, correção que não passou ou erro no ciclo) por webhook, com o texto pronto para mensagem.
-- **Painel (`/ui`):** lista de incidentes, ciclo RED/GREEN, saída de cada comando da sandbox, trocas com o modelo e rascunho do PR, atualizado a cada 2 s.
+- **Painel (`/ui`):** dashboard ao vivo, lista filtrada de incidentes, ciclo RED/GREEN, saída de cada comando da sandbox, trocas com o modelo, aba Conexões e rascunho do PR, atualizado a cada 2 s.
 
 ---
 
@@ -39,6 +40,7 @@ O que existe hoje:
 ```text
 repromend/
 ├── LICENSE / CONTRIBUTING.md / SECURITY.md
+├── README.md / README.pt-BR.md
 ├── docs/
 │   ├── VISION_AND_MARKET.md               # Visão completa e comparativo de mercado
 │   ├── ARCHITECTURE.md                    # Arquitetura técnica e fluxo ponta a ponta
@@ -55,6 +57,8 @@ repromend/
 │       └── 06_GOVERNANCE_SECURITY_METRICS.md # Etapa 6 (v1.0): Orçamento, Dashboard e Hardening Enterprise
 ├── examples/demo/                         # Demo: API de estoque com bug proposital
 ├── examples/erp/                          # agent-scope.yaml, Dockerfile e Compose de exemplo para um ERP
+├── examples/proactive/                    # Exemplo de uso da GitHub Action reutilizável do modo proativo
+├── scripts/check_panel.mjs                # Valida a sintaxe do JavaScript inline do painel
 ├── scripts/smoke_test_runner.py           # Smoke test direto do Docker SandboxRunner
 ├── scripts/pixel_repromend.py             # Gera a animação do topo deste README
 ├── src/repromend/                         # Código-fonte (schemas, sdk e daemon)
@@ -86,7 +90,7 @@ cd repromend
 python -m venv .venv
 .\.venv\Scripts\Activate.ps1
 pip install -e ".[sdk,daemon,dev]"
-repromend --help     # init, validate-config, serve, smoke, replay e alert-test
+repromend --help     # init, validate-config, serve, smoke, replay, audit-pr e alert-test
 pytest -q            # opcional: a suíte não precisa de Docker nem de modelo
 ```
 
@@ -304,11 +308,25 @@ O `alert-test` lê só as variáveis de ambiente; o que foi salvo no painel se t
 
 ```powershell
 repromend replay <event_id>     # reexecuta um incidente salvo, ou passe o caminho do .json em <pasta de estado>\events\
+repromend audit-pr --base main --head HEAD   # audita proativamente as mudanças de um PR por módulo antes do merge
 ```
 
 O `replay` roda o ciclo no próprio terminal, sem o daemon. Ele usa `REPROMEND_REPO_PATH` e `REPROMEND_STATE_DIR` (ou `--repo-path` e `--state-dir`), lê o `agent-scope.yaml` da raiz do repositório (outro: `--scope-file`) e só conhece as variáveis de ambiente: modelo (`LLM_MODEL` ou `--model`), chave do provedor e `GITHUB_*`. O que foi salvo no painel não vale para ele. Por padrão, o resultado vira rascunho; `--open-pr` abre o PR. Ele respeita a triagem; `--skip-triage` roda o ciclo mesmo numa falha externa.
 
 Rodar o mesmo incidente de novo com PR real não falha por "branch já existe": se o PR dele ainda está aberto e só mexe em arquivos que a correção nova também traz, ele recebe os commits novos. Senão (PR fechado, mergeado ou com outros arquivos), sai um PR novo numa branch com sufixo (`-2`, `-3`...), e o PR antigo que ainda estava aberto ganha um comentário apontando o novo.
+
+### Modo proativo por Webhook do GitHub
+
+Além de rodar `repromend audit-pr` pela CLI ou pela GitHub Action reutilizável ([`examples/proactive/`](examples/proactive/README.md)), o daemon pode receber webhooks de Pull Request direto em `POST /webhooks/github`:
+
+1. Defina `REPROMEND_GITHUB_WEBHOOK_SECRET` no ambiente do daemon (sem ela, `POST /webhooks/github` fica desligada e responde `404`).
+2. Configure o webhook no repositório do GitHub:
+   - **Payload URL:** `https://<seu-dominio>/webhooks/github`
+   - **Content type:** `application/json`
+   - **Secret:** o mesmo valor de `REPROMEND_GITHUB_WEBHOOK_SECRET` (validado por HMAC-SHA256 em `X-Hub-Signature-256`; corpo limitado a 5 MB e sem uso de `REPROMEND_TOKEN`)
+   - **Events:** marque só **Pull requests** (`opened`, `synchronize` e `reopened` disparam auditoria para agentes com `proactive.enabled: true` e `proactive.trigger_on_pr: true`; `ping` responde `200`, outros eventos respondem `202 ignored`)
+3. Ative `proactive.enabled: true` nos agentes desejados do `agent-scope.yaml` e configure `GITHUB_REPO` (ou pelo painel) para que eventos de outros repositórios sejam ignorados.
+4. **Exposição na internet:** o GitHub precisa alcançar essa rota pela internet. Coloque o daemon atrás de um proxy reverso com HTTPS que exponha **só** `/webhooks/github` — **nunca** exponha o painel (`/ui`, `/api/*`) nem `/events`.
 
 Todas as variáveis, com os valores padrão, estão em [`.env.example`](.env.example).
 

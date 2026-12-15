@@ -22,6 +22,8 @@ jobs:
 
 Fixe a mesma versão nos dois lugares (`@v0.3.0` e `repromend-ref`), com uma tag ou o SHA de um commit. O workflow recusa `main`, porque a sua CI rodaria, com a chave do modelo e permissão de comentar, o que estivesse na main naquele dia.
 
+> **Nota:** a tag `v0.3.0` ainda não foi publicada. Até ela sair, substitua `v0.3.0` pelo SHA completo de um commit de `Boarreto/repromend` nos dois lugares (`uses: ...@<SHA>` e `repromend-ref: <SHA>`).
+
 Cada push no PR roda a auditoria de novo. O comentário de cada agente é atualizado no lugar, sem empilhar um novo a cada vez. Quando o bug some, o comentário passa a dizer que está limpo.
 
 ## Limites

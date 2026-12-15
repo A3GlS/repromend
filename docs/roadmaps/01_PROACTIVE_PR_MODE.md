@@ -33,11 +33,11 @@ proactive:
 
 ## 4. Plano de Entregas (Checklist)
 
-- [ ] **1.1 Ingestão de Pull Requests:** Criar endpoint `POST /webhooks/github` com verificação de assinatura HMAC (`X-Hub-Signature-256`) e comando CLI `repromend audit-pr --base main --head HEAD`.
-- [ ] **1.2 Analisador de Diff + Memória:** Construir prompt estruturado que recebe `git diff` + arquivos do escopo + `.repromend/memory/<agente>.md` e identifica violações de invariantes conhecidos.
-- [ ] **1.3 Gerador de Testes de Borda validados na Sandbox:** Gerar testes candidatos e descartar automaticamente qualquer teste que falhe por erro de sintaxe ou setup inválido (só reportar bugs provados em execução real).
+- [x] **1.1 Ingestão de Pull Requests:** Criar endpoint `POST /webhooks/github` com verificação de assinatura HMAC (`X-Hub-Signature-256`) e comando CLI `repromend audit-pr --base main --head HEAD`.
+- [x] **1.2 Analisador de Diff + Memória:** Construir prompt estruturado que recebe `git diff` + arquivos do escopo + `.repromend/memory/<agente>.md` e identifica violações de invariantes conhecidos.
+- [x] **1.3 Gerador de Testes de Borda validados na Sandbox:** Gerar testes candidatos e descartar automaticamente qualquer teste que falhe por erro de sintaxe ou setup inválido (só reportar bugs provados em execução real).
 - [ ] **1.4 Mutation Testing Cirúrgico:** Rodar mutações apenas nas linhas tocadas pelo PR com limite rígido de tempo (`timeout_seconds`) e ranquear mutantes sobreviventes por criticidade.
-- [ ] **1.5 GitHub Action Oficial (`repromend-proactive.yml`):** Empacotar a execução proativa como workflow reutilizável para que qualquer projeto Python plugue em 10 linhas de YAML.
+- [x] **1.5 GitHub Action Oficial (`repromend-proactive.yml`):** Empacotar a execução proativa como workflow reutilizável para que qualquer projeto Python plugue em 10 linhas de YAML.
 
 ---
 

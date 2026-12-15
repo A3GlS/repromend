@@ -18,7 +18,7 @@ The full healing cycle has already run on a real incident in a pilot ERP (Python
 
 With an API model (Gemini, via LiteLLM), the cycle ran end-to-end on a three-module test project with one bug per module: the model wrote the reproduction test, the fix passed in the sandbox, and the PR draft came out unattended. Early runs showed that a test that merely calls the function lets through a fix that swallows the error; since then, reproduction tests must assert the expected outcome and are rejected without `assert` or `pytest.raises`.
 
-Not yet validated end-to-end: running the full cycle with a local model (Ollama). In the pilot and demo, answers can also be supplied in **manual mode**.
+Not yet validated end-to-end: running the full cycle with a local model (Ollama), and running the **proactive PR mode** end-to-end with real Docker, an LLM, and a live GitHub Pull Request (tracked in issue #4). In the pilot and demo, answers can also be supplied in **manual mode**.
 
 What exists today:
 
@@ -58,6 +58,7 @@ repromend/
 ├── examples/demo/                         # Demo: inventory API with an intentional bug
 ├── examples/erp/                          # Sample agent-scope.yaml, Dockerfile, and Compose for an ERP
 ├── examples/proactive/                    # Reusable GitHub Action usage example for Proactive PR Mode
+├── scripts/check_panel.mjs                # Validates inline JavaScript syntax in the web panel
 ├── scripts/smoke_test_runner.py           # Direct smoke test for Docker SandboxRunner
 ├── scripts/pixel_repromend.py             # Generates the pixel-art animation at the top
 ├── src/repromend/                         # Source code (schemas, sdk, and daemon)
@@ -290,6 +291,19 @@ repromend audit-pr --base main --head HEAD   # proactively audits PR changes per
 ```
 
 Re-running an incident with `--open-pr` never fails on "branch already exists": if its PR is still open and touches a subset of the new patch's files, it updates that PR in place; otherwise it opens a new suffixed branch (`-2`, `-3`, ...) and leaves a note on the superseded open PR.
+
+### Proactive PR mode via GitHub Webhook
+
+Besides running `repromend audit-pr` via CLI or reusable GitHub Action ([`examples/proactive/`](examples/proactive/README.md)), the daemon can receive GitHub Pull Request webhooks directly at `POST /webhooks/github`:
+
+1. Set `REPROMEND_GITHUB_WEBHOOK_SECRET` in the daemon environment (without it, `POST /webhooks/github` stays disabled and returns `404`).
+2. Configure the webhook in your GitHub repository settings:
+   - **Payload URL:** `https://<your-domain>/webhooks/github`
+   - **Content type:** `application/json`
+   - **Secret:** the exact same value as `REPROMEND_GITHUB_WEBHOOK_SECRET` (validated via HMAC-SHA256 in `X-Hub-Signature-256`; payloads are capped at 5 MB and do not use `REPROMEND_TOKEN`)
+   - **Events:** select **Pull requests** only (`opened`, `synchronize`, and `reopened` trigger audits for agents with `proactive.enabled: true` and `proactive.trigger_on_pr: true`; `ping` returns `200`, other events return `202 ignored`)
+3. Enable `proactive.enabled: true` on the desired agents in `agent-scope.yaml` and configure `GITHUB_REPO` (or via the panel) so webhooks from other repositories are ignored.
+4. **Network exposure:** GitHub must reach the endpoint over the internet. Place the daemon behind an HTTPS reverse proxy that exposes **only** `/webhooks/github` — **never** expose the web panel (`/ui`, `/api/*`) or `/events` publicly.
 
 See [`.env.example`](.env.example) for the complete list of environment variables.
 
