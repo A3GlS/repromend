@@ -29,6 +29,11 @@ from repromend.daemon.auth import (
     token_problem,
 )
 from repromend.daemon.cooldown import CooldownStore
+from repromend.daemon.ingest import (
+    MalformedPayloadError,
+    SentryAdapter,
+    verify_sentry_signature,
+)
 from repromend.daemon.orchestrator.loop import HealingOrchestrator, HealingOutcome
 from repromend.daemon.orchestrator.manual_llm import is_manual_model
 from repromend.daemon.preflight import SCOPE_ERRORS, repo_problem
@@ -1096,3 +1101,47 @@ async def github_webhook(request: Request, background_tasks: BackgroundTasks) ->
         {"status": "queued", "pr_number": pr_number, "head_sha": head_sha},
         status_code=202,
     )
+
+
+# --- Adaptadores de observabilidade: webhook do Sentry ---
+
+SENTRY_WEBHOOK_SECRET_ENV = "REPROMEND_SENTRY_WEBHOOK_SECRET"
+_sentry_adapter = SentryAdapter()
+
+
+def _sentry_webhook_secret() -> str | None:
+    secret = (os.getenv(SENTRY_WEBHOOK_SECRET_ENV) or "").strip()
+    return secret or None
+
+
+@app.post("/ingest/sentry")
+async def ingest_sentry_webhook(
+    request: Request, background_tasks: BackgroundTasks
+) -> JSONResponse:
+    """Recebe webhooks do Sentry autenticados por HMAC-SHA256 (`Sentry-Hook-Signature`)."""
+    secret = _sentry_webhook_secret()
+    if secret is None:
+        raise HTTPException(status_code=404, detail="Webhook do Sentry desativado.")
+
+    raw_body = await _read_webhook_body(request)
+    signature = request.headers.get("sentry-hook-signature")
+    if not verify_sentry_signature(secret, raw_body, signature):
+        raise HTTPException(status_code=401, detail="Assinatura do webhook do Sentry inválida.")
+
+    try:
+        payload = json.loads(raw_body.decode("utf-8"))
+    except (UnicodeDecodeError, ValueError):
+        raise HTTPException(status_code=422, detail="Payload JSON inválido.") from None
+    if not isinstance(payload, dict):
+        raise HTTPException(status_code=422, detail="Payload JSON deve ser um objeto.")
+
+    try:
+        event = _sentry_adapter.parse_event(payload, headers=request.headers)
+    except MalformedPayloadError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from None
+
+    if event is None:
+        return JSONResponse({"status": "ignored"}, status_code=202)
+
+    result = enqueue_error_event(event, background_tasks, external_adapter=True)
+    return JSONResponse(result, status_code=202)
