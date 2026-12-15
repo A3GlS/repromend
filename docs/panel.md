@@ -15,6 +15,8 @@ repromend serve
 
 O terminal mostra o endereço do painel, `http://127.0.0.1:8787/ui` (com `--port`, a porta muda). Se o daemon tem `REPROMEND_TOKEN`, o painel pede o token uma vez por aba.
 
+A tela atual fica no endereço (`#incidents/<id>`, `#connections/github`): recarregar a página ou usar o botão voltar mantém você onde estava.
+
 ## O que se configura nele
 
 O que você salva em Conexões vale mais que as variáveis de ambiente e fica em `settings.json`, na pasta de estado. As chaves não voltam ao navegador: o painel mostra só os 4 últimos caracteres. O modelo vai no formato `provedor/modelo`, como `gemini/gemini-3.5-flash`.

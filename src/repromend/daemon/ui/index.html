@@ -1894,6 +1894,7 @@
       font-variant-numeric: tabular-nums;
     }
 
+    .skel-summary,
     .table-view summary {
       font-size: 12px;
       margin-top: 8px;
@@ -2290,6 +2291,16 @@
       border-radius: 50%;
     }
 
+    /* Texto de mentira, invisível, no lugar do que vai chegar: ocupa as mesmas linhas, e a
+       página não muda de altura quando o dado aparece. */
+    .skel.text {
+      display: inline;
+      color: transparent;
+      user-select: none;
+      -webkit-box-decoration-break: clone;
+      box-decoration-break: clone;
+    }
+
     @keyframes rm-shimmer {
       0% {
         background-position: 200% 0;
@@ -2315,10 +2326,6 @@
 
     .tile.skel-tile {
       pointer-events: none;
-    }
-
-    .skel-tile .skel-v {
-      margin: 8px 0 7px;
     }
 
     .skel-feed {
@@ -2591,8 +2598,18 @@
       replay: "Rodar de novo",
     };
 
-    // ?incident=<id> abre direto um incidente (é o link que vai no alerta).
-    let selected = new URLSearchParams(location.search).get("incident");
+    // A tela atual fica no hash da URL, para o F5 e o botão voltar caírem no mesmo lugar:
+    // #home, #incidents, #incidents/<id>, #connections/<conector>.
+    function readRoute() {
+      const [name, arg = ""] = location.hash.slice(1).split("/");
+      return { view: name, arg: /^[A-Za-z0-9_-]{1,64}$/.test(arg) ? arg : null };
+    }
+
+    // ?incident=<id> abre direto um incidente (é o link que vai no alerta). Depois que a
+    // pessoa navega, vale o hash.
+    const firstRoute = readRoute();
+    let selected = (firstRoute.view === "incidents" && firstRoute.arg)
+      || new URLSearchParams(location.search).get("incident");
     const openKeys = new Set();
 
     function el(tag, attrs, ...children) {
@@ -2715,12 +2732,75 @@
     function renderStatusSkeleton() {
       const box = document.getElementById("status");
       box.setAttribute("aria-busy", "true");
-      const widths = ["58%", "74%", "54%", "78%", "64%", "52%", "70%"];
-      box.replaceChildren(...widths.map((w) => el("div", { class: "tile skel-tile", "aria-hidden": "true" },
-        skel("44%", "11px"),
-        skel(w, "20px", "skel-v"),
-        skel("84%", "11px"),
+      const values = ["no ar há 1 h", "modelo/escolhido", "conectado", "dono/repositorio", "configurado", "recebendo", "na fila: 0"];
+      box.replaceChildren(...values.map((v) => el("div", { class: "tile skel-tile", "aria-hidden": "true" },
+        el("div", { class: "k" }, skelText("Situação")),
+        el("div", { class: "v" }, skelText(v)),
+        el("div", { class: "h" }, skelText("detalhe da situação")),
       )));
+    }
+
+    function skelText(text) {
+      return el("span", { class: "skel text", "aria-hidden": "true" }, text);
+    }
+
+    // Quantas linhas o dashboard tinha da última vez: o skeleton nasce do mesmo tamanho.
+    const DASH_SHAPE_KEY = "repromend.dash-shape";
+
+    function dashShape() {
+      const count = (value, fallback) => Number.isInteger(value) && value >= 0 ? Math.min(value, 20) : fallback;
+      let saved = null;
+      try { saved = JSON.parse(localStorage.getItem(DASH_SHAPE_KEY)); } catch (_) { /* usa o padrão */ }
+      saved = saved || {};
+      return {
+        empty: saved.empty === true,
+        agents: count(saved.agents, 3),
+        recurring: count(saved.recurring, 3),
+      };
+    }
+
+    function renderDashSkeleton() {
+      const box = document.getElementById("dash");
+      const shape = dashShape();
+      box.setAttribute("aria-busy", "true");
+      const tile = (label, value, sub, hero) => el("div", { class: `kpi${hero ? " hero" : ""}`, "aria-hidden": "true" },
+        el("div", { class: "label" }, label),
+        el("div", { class: "value" }, skelText(value)),
+        el("div", { class: "sub" }, skelText(sub)));
+      const card = (size, title, subtitle, ...content) => el("div", {
+        class: `card chart-card${size ? ` ${size}` : ""}`, "aria-hidden": "true",
+      }, el("h3", {}, title), el("div", { class: "subtitle" }, subtitle), ...content);
+      const legendLine = () => el("div", { class: "legend" }, skelText("Corrigido · Externo · Sem correção"));
+      const tableLine = () => el("div", { class: "skel-summary" }, skelText("ver como tabela"));
+      const cards = [
+        tile("Taxa de correção", "00%", "0 de 00 que terminaram (sem contar externos)", true),
+        tile("Incidentes", "00", `nos últimos ${dashDays} dias · 0 externo(s)`),
+        tile("Precisam de você", "0", "sem correção: abra para rodar de novo ou corrigir"),
+        tile("Tempo até corrigir", "0 min", "mediana, do erro ao fim do ciclo"),
+      ];
+      if (shape.empty) {
+        cards.push(el("div", { class: "card chart-card wide dash-empty", "aria-hidden": "true" },
+          skelText("Nenhum incidente nos últimos 14 dias.")));
+      } else {
+        cards.push(
+          card("", "Incidentes por dia", DASH_SUBTITLES.daily, legendLine(), skel("100%", "180px"), tableLine()),
+          card("side", "Por agente", DASH_SUBTITLES.agents, legendLine(),
+            skel("100%", `${Math.max(1, shape.agents) * 34}px`), tableLine()),
+          card("wide", "Erros que voltaram", DASH_SUBTITLES.recurring, shape.recurring
+            ? el("table", { class: "recurring" },
+              el("thead", {}, el("tr", {}, el("th", {}, "Erro"), el("th", {}, "Onde"))),
+              el("tbody", {}, Array.from({ length: shape.recurring }, () => el("tr", {},
+                el("td", {}, skelText("NomeDoErro")),
+                el("td", { class: "where" }, skelText("app/modulo/service.py:funcao"))))))
+            : el("div", { class: "info" }, skelText("Nenhum erro se repetiu no período."))),
+        );
+      }
+      box.replaceChildren(...cards);
+    }
+
+    function renderFiltersSkeleton() {
+      document.getElementById("filters").replaceChildren(...["Todos 00", "Precisam de você 0", "Em andamento 0",
+        "Corrigidos 0", "Externos 0"].map((text) => el("span", { class: "chip", "aria-hidden": "true" }, skelText(text))));
     }
 
     function renderActivitySkeleton() {
@@ -2888,6 +2968,7 @@
             if (selected !== inc.event_id) {
               selected = inc.event_id;
               openKeys.clear();
+              writeRoute(true);
               renderDetailSkeleton();
             }
             refresh();
@@ -2902,6 +2983,12 @@
         if (!listLoaded) {
           list.setAttribute("aria-busy", "false");
           list.replaceChildren(el("div", { class: "empty" }, "Sem resposta do daemon."));
+          document.getElementById("filters").replaceChildren();
+          if (!selected) {
+            const detail = document.getElementById("detail");
+            detail.setAttribute("aria-busy", "false");
+            detail.replaceChildren(el("div", { class: "placeholder" }, "Nada para mostrar ainda."));
+          }
         }
       }
     }
@@ -3120,13 +3207,15 @@
     }
 
     async function refresh() {
+      if (view === "home") {
+        // Em paralelo: cada bloco sai do skeleton quando o próprio dado chega.
+        await Promise.all([loadStatus(), loadActivity(), loadDashboard()]);
+        return;
+      }
       await loadStatus();
       if (view === "incidents") {
         await loadList();
         await loadDetail();
-      } else if (view === "home") {
-        await loadActivity();
-        await loadDashboard();
       } else {
         refreshSdkLive();
       }
@@ -3467,10 +3556,21 @@
         el("div", { class: "value" }, value), el("div", { class: "sub" }, sub));
     }
 
+    // Os textos fixos dos cartões aparecem também no skeleton.
+    const DASH_SUBTITLES = {
+      daily: "pelo resultado do ciclo, no dia em que o erro aconteceu · clique num dia para ver os incidentes",
+      agents: "quem cuidou de cada incidente · clique para filtrar",
+      recurring: "o mesmo erro, no mesmo lugar, mais de uma vez no período",
+    };
+
     function renderDashboard() {
       const box = document.getElementById("dash");
-      if (!dashData) { box.replaceChildren(el("div", { class: "dash-empty" }, "Carregando…")); return; }
+      if (!dashData) { renderDashSkeleton(); return; }
+      box.setAttribute("aria-busy", "false");
       const sum = summarize(dashData, dashDays);
+      localStorage.setItem(DASH_SHAPE_KEY, JSON.stringify({
+        empty: !sum.total, agents: sum.agents.length, recurring: sum.recurring.length,
+      }));
       const c = (key) => sum.counts[key] || 0;
       const finished = c("fixed") + c("failed");
       const rate = finished ? Math.round((c("fixed") / finished) * 100) : null;
@@ -3493,19 +3593,19 @@
       const present = new Set(OUTCOMES.map((o) => o.key).filter((k) => c(k)));
       cards.push(el("div", { class: "card chart-card" },
         el("h3", {}, "Incidentes por dia"),
-        el("div", { class: "subtitle" }, "pelo resultado do ciclo, no dia em que o erro aconteceu · clique num dia para ver os incidentes"),
+        el("div", { class: "subtitle" }, DASH_SUBTITLES.daily),
         legend(present), dailyChart(sum.days),
         tableView(["Dia", ...OUTCOMES.map((o) => o.label), "Total"],
           sum.days.filter((d) => d.total).map((d) => [d.long, ...OUTCOMES.map((o) => d.counts[o.key] || 0), d.total]))));
       cards.push(el("div", { class: "card chart-card side" },
         el("h3", {}, "Por agente"),
-        el("div", { class: "subtitle" }, "quem cuidou de cada incidente · clique para filtrar"),
+        el("div", { class: "subtitle" }, DASH_SUBTITLES.agents),
         legend(present), agentChart(sum.agents),
         tableView(["Agente", ...OUTCOMES.map((o) => o.label), "Total"],
           sum.agents.map((a) => [a.name, ...OUTCOMES.map((o) => a.counts[o.key] || 0), a.total]))));
       cards.push(el("div", { class: "card chart-card wide" },
         el("h3", {}, "Erros que voltaram"),
-        el("div", { class: "subtitle" }, "o mesmo erro, no mesmo lugar, mais de uma vez no período"),
+        el("div", { class: "subtitle" }, DASH_SUBTITLES.recurring),
         sum.recurring.length ? el("table", { class: "recurring" },
           el("thead", {}, el("tr", {}, el("th", {}, "Erro"), el("th", {}, "Onde"),
             el("th", { class: "n" }, "Vezes"), el("th", { class: "n" }, "Corrigidos"))),
@@ -3526,7 +3626,13 @@
         dashData = (await getJson("/api/incidents?limit=500")).incidents;
         dashLoadedAt = Date.now();
         renderDashboard();
-      } catch (_) { /* o indicador de conexão já mostra */ }
+      } catch (_) {
+        if (!dashData) {
+          const box = document.getElementById("dash");
+          box.setAttribute("aria-busy", "false");
+          box.replaceChildren(el("div", { class: "card chart-card wide dash-empty" }, "Sem resposta do daemon."));
+        }
+      }
     }
 
     for (const button of document.querySelectorAll(".range button")) {
@@ -3608,11 +3714,37 @@
 
     const VIEWS = { home: "Início", incidents: "Incidentes", connections: "Conexões" };
     // Link de alerta (?incident=<id>) abre direto o incidente.
-    let view = selected ? "incidents" : "home";
+    let view = Object.hasOwn(VIEWS, firstRoute.view) ? firstRoute.view : selected ? "incidents" : "home";
+
+    // `replace` troca o endereço sem criar um passo no histórico (escolher outro item da
+    // mesma tela); sem ele, o botão voltar desfaz a troca de tela.
+    function writeRoute(replace = false) {
+      const arg = view === "incidents" ? selected : view === "connections" ? connTab : null;
+      const url = `${location.pathname}#${view}${arg ? `/${encodeURIComponent(arg)}` : ""}`;
+      if (url === location.pathname + location.hash) return;
+      history[replace ? "replaceState" : "pushState"](null, "", url);
+    }
 
     function showView(name, conn) {
       view = name;
       if (conn) connTab = conn;
+      writeRoute();
+      renderView();
+    }
+
+    addEventListener("popstate", () => {
+      const route = readRoute();
+      view = Object.hasOwn(VIEWS, route.view) ? route.view : "home";
+      if (view === "incidents" && route.arg !== selected) {
+        selected = route.arg;
+        openKeys.clear();
+      }
+      if (view === "connections" && isConnector(route.arg)) connTab = route.arg;
+      renderView();
+    });
+
+    function renderView() {
+      const name = view;
       for (const key of Object.keys(VIEWS)) {
         document.getElementById(key).classList.toggle("hide", key !== name);
         document.getElementById(`tab-${key}`).setAttribute("aria-selected", String(key === name));
@@ -3839,7 +3971,8 @@
       { key: "github", name: "GitHub" },
       { key: "alerts", name: "Alertas" },
     ];
-    let connTab = "llm";
+    const isConnector = (key) => CONNECTORS.some((c) => c.key === key);
+    let connTab = firstRoute.view === "connections" && isConnector(firstRoute.arg) ? firstRoute.arg : "llm";
 
     function connState(key) {
       const st = lastStatus;
@@ -3881,6 +4014,7 @@
 
     function selectConn(key) {
       connTab = key;
+      if (view === "connections") writeRoute(true);
       for (const btn of document.querySelectorAll(".conn-nav [data-conn]")) {
         btn.setAttribute("aria-selected", String(btn.dataset.conn === key));
       }
@@ -4337,10 +4471,12 @@
     renderMetaSkeleton();
     renderStatusSkeleton();
     renderActivitySkeleton();
+    renderDashSkeleton();
+    renderFiltersSkeleton();
     renderListSkeleton();
-    if (selected) renderDetailSkeleton();
+    renderDetailSkeleton();
     loadInfo();
-    showView(view);
+    renderView();
     setInterval(refresh, 2000);
   </script>
 </body>
