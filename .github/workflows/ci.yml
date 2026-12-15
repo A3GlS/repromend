@@ -62,6 +62,30 @@ jobs:
           path: coverage.xml
           retention-days: 14
 
+  painel:
+    name: Painel (navegador)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+          cache: pip
+      - run: pip install -e ".[sdk,daemon,dev,panel]"
+      - name: Instala Chromium do Playwright
+        run: playwright install --with-deps chromium
+      - name: Testes do painel no navegador
+        run: pytest -q tests/panel --tracing=retain-on-failure --output=test-results
+      - name: Trace do Playwright em caso de falha
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: painel-trace
+          path: test-results
+          if-no-files-found: ignore
+          retention-days: 14
+
   build:
     name: Pacote (build e instalação limpa)
     runs-on: ubuntu-latest
@@ -106,7 +130,7 @@ jobs:
   ci-ok:
     name: CI ok
     if: always()
-    needs: [lint, tests, build, demo]
+    needs: [lint, tests, painel, build, demo]
     runs-on: ubuntu-latest
     steps:
       - name: Todos os jobs passaram
