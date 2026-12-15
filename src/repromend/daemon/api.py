@@ -45,6 +45,7 @@ from repromend.daemon.sandbox.runner import SANDBOX_LABEL, SandboxRunner, remove
 from repromend.daemon.scope.ast_mapper import build_scope_context, match_agent_for_file
 from repromend.daemon.settings import FIELDS as SETTINGS_FIELDS
 from repromend.daemon.settings import SettingsStore
+from repromend.daemon.state_dir import protect_state_dir, state_problem
 from repromend.daemon.storage import EventStore, is_safe_event_id
 from repromend.daemon.triage import external_fingerprint, triage_event
 from repromend.daemon.vcs.github_pr import GitHubPRCreator, PRResult
@@ -104,6 +105,7 @@ async def lifespan(_: FastAPI) -> AsyncIterator[None]:
 
 
 app = FastAPI(title="ReproMend Daemon", version=__version__, lifespan=lifespan)
+protect_state_dir(STATE_DIR)
 cooldown_store = CooldownStore(STATE_DIR / "state.db")
 event_store = EventStore(STATE_DIR)
 # Modelo, GitHub e alertas: o que o painel salvou vence o ambiente (ver settings.py).
@@ -568,6 +570,18 @@ def _docker_status() -> dict[str, Any]:
     return value
 
 
+_state_cache: dict[str, Any] = {"at": None, "value": None}
+STATE_CACHE_SECONDS = 10
+
+
+def _state_problem() -> dict[str, str] | None:
+    """O painel pergunta a cada 2 s; o Git só roda de novo depois de alguns segundos."""
+    now = time.monotonic()
+    if _state_cache["at"] is None or now - _state_cache["at"] >= STATE_CACHE_SECONDS:
+        _state_cache.update(at=now, value=state_problem(STATE_DIR))
+    return _state_cache["value"]
+
+
 def _recent_activity(limit: int = 25) -> list[dict[str, Any]]:
     entries: list[dict[str, Any]] = []
     for incident in event_store.list_incidents(limit=15):
@@ -666,6 +680,7 @@ def api_status() -> dict[str, Any]:
         "jobs": {**jobs, "max": MAX_CONCURRENT_JOBS},
         "docker": _docker_status(),
         "repo_problem": repo_problem(REPO_PATH, SCOPE_FILE),
+        "state_problem": _state_problem(),
         "incidents": {"total": len(incidents), "by_status": by_status},
         "last_event_at": last_event,
         "events_24h": events_24h,

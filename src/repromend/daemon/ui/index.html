@@ -794,13 +794,18 @@
       background: color-mix(in srgb, var(--warn) 10%, var(--panel));
     }
 
-    #repo-problem {
+    #setup-problems {
       margin: 16px 20px 0;
       overflow-wrap: anywhere;
     }
 
-    #repo-problem p {
+    #setup-problems p {
       margin: 4px 0 0;
+    }
+
+    #setup-problems p + b {
+      display: block;
+      margin-top: 12px;
     }
 
     .banner code {
@@ -2794,7 +2799,7 @@
       <div class="meta" id="meta"></div>
     </header>
     <form id="auth" hidden></form>
-    <div id="repo-problem" class="banner" role="status" hidden></div>
+    <div id="setup-problems" class="banner" role="status" hidden></div>
     <section id="home" role="tabpanel" aria-labelledby="tab-home">
       <div class="dash-head">
         <h2>Resultados</h2>
@@ -3506,30 +3511,32 @@
         el("div", { class: "h", title: hint }, hint));
     }
 
-    // Daemon apontado para o lugar errado: o painel abre vazio e parece que tudo sumiu. O aviso
-    // fica guardado para já nascer na tela no F5, sem empurrar o conteúdo depois.
-    const REPO_PROBLEM_KEY = "repromend.repo-problem";
-    let repoProblemShown = null;
+    // Daemon apontado para o lugar errado (o painel abre vazio e parece que tudo sumiu) ou chaves
+    // ao alcance do Git. Os avisos ficam guardados para já nascer na tela no F5, sem empurrar o
+    // conteúdo depois.
+    const PROBLEMS_KEY = "repromend.problems";
+    let problemsShown = null;
 
-    function renderRepoProblem(problem) {
-      const text = JSON.stringify(problem || null);
-      if (text === repoProblemShown) return;
-      repoProblemShown = text;
-      localStorage.setItem(REPO_PROBLEM_KEY, text);
-      const box = document.getElementById("repo-problem");
-      box.hidden = !problem;
-      box.replaceChildren(...(problem ? [el("b", {}, problem.message), el("p", {}, problem.action)] : []));
+    function renderProblems(problems) {
+      const found = problems.filter((problem) => problem && problem.message && problem.action);
+      const text = JSON.stringify(found);
+      if (text === problemsShown) return;
+      problemsShown = text;
+      localStorage.setItem(PROBLEMS_KEY, text);
+      const box = document.getElementById("setup-problems");
+      box.hidden = !found.length;
+      box.replaceChildren(...found.flatMap((problem) => [el("b", {}, problem.message), el("p", {}, problem.action)]));
     }
 
-    function savedRepoProblem() {
+    function savedProblems() {
       try {
-        const saved = JSON.parse(localStorage.getItem(REPO_PROBLEM_KEY));
-        return saved && saved.message && saved.action ? saved : null;
-      } catch (_) { return null; }
+        const saved = JSON.parse(localStorage.getItem(PROBLEMS_KEY));
+        return Array.isArray(saved) ? saved : [];
+      } catch (_) { return []; }
     }
 
     function renderStatus(st) {
-      renderRepoProblem(st.repo_problem);
+      renderProblems([st.state_problem, st.repo_problem]);
       const c = st.connections;
       const jobs = st.jobs;
       const busy = jobs.running > 0;
@@ -5007,7 +5014,7 @@
     applyBotMode(botMode);
 
     document.getElementById("brand-mark").append(drawBot());
-    renderRepoProblem(savedRepoProblem());
+    renderProblems(savedProblems());
     renderMetaSkeleton();
     renderStatusSkeleton();
     renderActivitySkeleton();

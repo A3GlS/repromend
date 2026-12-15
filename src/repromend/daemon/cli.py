@@ -21,6 +21,7 @@ from repromend.daemon.proactive import auditor as proactive_auditor
 from repromend.daemon.proactive.diff import collect_changesets
 from repromend.daemon.sandbox.runner import SandboxRunner
 from repromend.daemon.scope.ast_mapper import build_scope_context, match_agent_for_file
+from repromend.daemon.state_dir import protect_state_dir, state_problem
 from repromend.daemon.storage import EventStore, load_event_file
 from repromend.daemon.triage import triage_event
 from repromend.daemon.vcs.github_pr import GitHubPRCreator
@@ -134,8 +135,11 @@ def serve(host: str = "127.0.0.1", port: int = 8787, reload: bool = False) -> No
     missing = repo_problem(
         repo, Path(os.getenv("REPROMEND_SCOPE_FILE", str(repo / "agent-scope.yaml")))
     )
-    if missing:
-        typer.echo(f"Atenção: {missing['message']}\n{missing['action']}", err=True)
+    state_dir = Path(os.getenv("REPROMEND_STATE_DIR", ".repromend"))
+    protect_state_dir(state_dir)
+    for warning in (state_problem(state_dir), missing):
+        if warning:
+            typer.echo(f"Atenção: {warning['message']}\n{warning['action']}", err=True)
     uvicorn.run("repromend.daemon.api:app", host=host, port=port, reload=reload)
 
 
@@ -215,6 +219,7 @@ def replay(
     cfg_path = scope_file or (resolved_repo / "agent-scope.yaml")
     config = _load_scope_config_or_exit(cfg_path)
 
+    protect_state_dir(resolved_state)
     store = EventStore(resolved_state)
     # Arquivo que existe é lido como arquivo; qualquer outra coisa é um event_id.
     as_file = Path(event_file)
@@ -348,6 +353,7 @@ def audit_pr(
             typer.echo("Nenhuma alteração no escopo de agentes com modo proativo ativo.")
         return
 
+    protect_state_dir(resolved_state)
     agents_by_name = {agent.name: agent for agent in config.agents}
     reports: list[ProactiveReport] = []
     deliveries: list[tuple[ProactiveReport, CommentResult]] = []

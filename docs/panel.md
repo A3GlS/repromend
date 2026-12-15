@@ -19,7 +19,7 @@ A tela atual fica no endereço (`#incidents/<id>`, `#connections/github`): recar
 
 ## O que se configura nele
 
-O que você salva em Conexões vale mais que as variáveis de ambiente e fica em `settings.json`, na pasta de estado. As chaves não voltam ao navegador: o painel mostra só os 4 últimos caracteres.
+O que você salva em Conexões vale mais que as variáveis de ambiente e fica em `settings.json`, na pasta de estado. As chaves não voltam ao navegador: o painel mostra só os 4 últimos caracteres. A pasta de estado nasce com um `.gitignore` que a deixa fora do Git, e o painel avisa se o arquivo já estiver sendo rastreado.
 
 ### Modelos
 

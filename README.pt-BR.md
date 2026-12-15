@@ -190,7 +190,7 @@ repromend serve      # 127.0.0.1:8787, painel em http://127.0.0.1:8787/ui
 ```
 
 - `REPROMEND_REPO_PATH` é o repositório da aplicação. Defina sempre: o padrão, `/workspace/repo`, é o caminho de dentro de um container. O daemon lê o `agent-scope.yaml` da raiz dele (outro arquivo: `REPROMEND_SCOPE_FILE`).
-- `REPROMEND_STATE_DIR` é onde ficam incidentes, rascunhos de PR, memória dos agentes e o que você salva no painel. Sem ela, é a pasta `.repromend` dentro da pasta em que você rodou o comando. Use sempre a mesma: o `repromend replay` lê dela, e é por ela que o daemon retoma incidentes depois de reiniciar.
+- `REPROMEND_STATE_DIR` é onde ficam incidentes, rascunhos de PR, memória dos agentes e o que você salva no painel. Sem ela, é a pasta `.repromend` dentro da pasta em que você rodou o comando. Use sempre a mesma: o `repromend replay` lê dela, e é por ela que o daemon retoma incidentes depois de reiniciar. Como guarda as chaves salvas no painel, o ReproMend cria um `.gitignore` dentro dela e avisa se o Git ainda levaria o `settings.json`.
 - `repromend serve --port 9000` troca a porta. Aí a aplicação precisa de `REPROMEND_DAEMON_URL` apontando para ela (passo 6).
 
 Para conferir que o daemon está no ar: `Invoke-RestMethod http://127.0.0.1:8787/health` responde `status: ok`.

@@ -190,7 +190,7 @@ repromend serve      # 127.0.0.1:8787, web panel at http://127.0.0.1:8787/ui
 ```
 
 - `REPROMEND_REPO_PATH`: path to your target application repository (always set this when running on the host; the default `/workspace/repo` is for container deployments). Override `agent-scope.yaml` location with `REPROMEND_SCOPE_FILE`.
-- `REPROMEND_STATE_DIR`: stores incidents, PR drafts, learned module memories, and panel settings (defaults to `.repromend` in the current working directory). Keep a consistent path so `repromend replay` and automatic crash recovery find your state.
+- `REPROMEND_STATE_DIR`: stores incidents, PR drafts, learned module memories, and panel settings (defaults to `.repromend` in the current working directory). Keep a consistent path so `repromend replay` and automatic crash recovery find your state. It holds the API keys saved in the panel, so ReproMend creates a `.gitignore` inside it and warns if Git would still pick up `settings.json`.
 - `repromend serve --port 9000` changes the listening port (update `REPROMEND_DAEMON_URL` in Step 6 accordingly).
 
 Health check: `Invoke-RestMethod http://127.0.0.1:8787/health` returns `status: ok`.
