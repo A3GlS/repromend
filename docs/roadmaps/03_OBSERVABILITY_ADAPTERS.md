@@ -23,11 +23,11 @@ Permitir que qualquer equipe adote o **ReproMend** sem precisar instalar o middl
 
 ## 4. Plano de Entregas (Checklist)
 
-- [ ] **3.1 Refatoração da Ingestão:** Criar roteador `/ingest/{adapter_name}` desacoplado do `/events` nativo.
+- [x] **3.1 Refatoração da Ingestão:** Criar roteador `/ingest/{adapter_name}` desacoplado do `/events` nativo.
 - [ ] **3.2 Adaptador OpenTelemetry (OTLP):** Suportar exceções vindas de spans e logs OTel sem exigir SDK proprietário.
-- [ ] **3.3 Adaptador Sentry Webhook:** Transformar eventos `issue.created` / `error.created` do Sentry self-hosted em `ErrorEvent` e opcionalmente comentar o link do PR de volta na Issue do Sentry.
+- [x] **3.3 Adaptador Sentry Webhook:** Transformar eventos `issue.created` / `error.created` do Sentry self-hosted em `ErrorEvent` e opcionalmente comentar o link do PR de volta na Issue do Sentry.
 - [ ] **3.4 Adaptador Grafana/Loki & JSON Genérico:** Suportar regras de extração configuráveis em `agent-scope.yaml`.
-- [ ] **3.5 Sanitização defensiva na entrada do Daemon:** Garantir dupla camada de redação PII no servidor (mesmo quando a fonte externa não sanitizou o log).
+- [x] **3.5 Sanitização defensiva na entrada do Daemon:** Garantir dupla camada de redação PII no servidor (mesmo quando a fonte externa não sanitizou o log).
 
 ---
 

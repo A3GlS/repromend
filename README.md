@@ -23,7 +23,7 @@ Not yet validated end-to-end: running the full cycle with a local model (Ollama)
 What exists today:
 
 - **SDK (`repromend.sdk`):** ASGI middleware that captures unhandled exceptions, redacts sensitive fields, and dispatches events to the daemon without slowing down the application.
-- **Daemon (`repromend.daemon`):** `POST /events`, fingerprint deduplication with cooldown, incident history in `.repromend/`, token authentication, and GitHub PR webhook ingestion (`POST /webhooks/github`).
+- **Daemon (`repromend.daemon`):** `POST /events`, fingerprint deduplication with cooldown, incident history in `.repromend/`, token authentication, GitHub PR webhook ingestion (`POST /webhooks/github`), and Sentry webhook ingestion (`POST /ingest/sentry`) with defensive redaction at entry.
 - **Module-scoped context:** each agent declares `owner_paths` and `read_only_context` in `agent-scope.yaml`; the model receives the module's code (always placing the culprit file first) and only the public AST signatures of dependencies.
 - **Sandbox:** clean clone at the incident's `commit_sha`, internal Docker network (`internal=True`), `cap_drop=ALL`, ephemeral `tmpfs` PostgreSQL, and per-command timeouts.
 - **RED/GREEN loop:** structured outputs (Pydantic) via LiteLLM, mandatory bug reproduction, scope guardrails, and per-module invariant memory.
@@ -304,6 +304,15 @@ Besides running `repromend audit-pr` via CLI or reusable GitHub Action ([`exampl
    - **Events:** select **Pull requests** only (`opened`, `synchronize`, and `reopened` trigger audits for agents with `proactive.enabled: true` and `proactive.trigger_on_pr: true`; `ping` returns `200`, other events return `202 ignored`)
 3. Enable `proactive.enabled: true` on the desired agents in `agent-scope.yaml` and configure `GITHUB_REPO` (or via the panel) so webhooks from other repositories are ignored.
 4. **Network exposure:** GitHub must reach the endpoint over the internet. Place the daemon behind an HTTPS reverse proxy that exposes **only** `/webhooks/github` — **never** expose the web panel (`/ui`, `/api/*`) or `/events` publicly.
+
+### Receiving errors from Sentry
+
+The daemon can also ingest error webhooks directly from Sentry (SaaS or self-hosted, via Integration Platform webhooks) at `POST /ingest/sentry`, without installing the ReproMend ASGI middleware:
+
+1. Set `REPROMEND_SENTRY_WEBHOOK_SECRET` in the daemon environment to your Sentry integration's **Client Secret** (without it, `POST /ingest/sentry` stays disabled and returns `404`).
+2. Point the Sentry integration's **Webhook URL** to `https://<your-domain>/ingest/sentry` and enable error or issue alert webhooks (`Sentry-Hook-Signature` is validated via HMAC-SHA256 over the raw body, capped at 5 MB).
+3. Only events carrying an exception with a stack trace are processed; other Sentry webhook events return `202 ignored`. Before anything is written to disk, the daemon redacts sensitive headers/query/body fields, strips URL credentials/queries, masks personal data in messages, and rejects unsafe or absolute file paths.
+4. **Network exposure:** If Sentry reaches the daemon over the internet, expose **only** `/ingest/sentry` behind an HTTPS reverse proxy — **never** expose `/ui`, `/api/*`, or `/events`.
 
 See [`.env.example`](.env.example) for the complete list of environment variables.
 
