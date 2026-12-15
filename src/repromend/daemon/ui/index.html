@@ -2875,6 +2875,9 @@
     // Quantas linhas o dashboard tinha da última vez: o skeleton nasce do mesmo tamanho.
     const DASH_SHAPE_KEY = "repromend.dash-shape";
 
+    const finishedText = (fixed, finished) => finished
+      ? `${fixed} de ${finished} que terminaram (sem contar externos)` : "nenhum ciclo terminou no período";
+
     function dashShape() {
       const count = (value, fallback) => Number.isInteger(value) && value >= 0 ? Math.min(value, 20) : fallback;
       let saved = null;
@@ -2884,6 +2887,7 @@
         empty: saved.empty === true,
         agents: count(saved.agents, 3),
         recurring: count(saved.recurring, 3),
+        finished: typeof saved.finished === "string" ? saved.finished : finishedText(0, 10),
       };
     }
 
@@ -2901,7 +2905,7 @@
       const legendLine = () => el("div", { class: "legend" }, skelText("Corrigido · Externo · Sem correção"));
       const tableLine = () => el("div", { class: "skel-summary" }, skelText("ver como tabela"));
       const cards = [
-        tile("Taxa de correção", "00%", "0 de 00 que terminaram (sem contar externos)", true),
+        tile("Taxa de correção", "00%", shape.finished, true),
         tile("Incidentes", "00", `nos últimos ${dashDays} dias · 0 externo(s)`),
         tile("Precisam de você", "0", "sem correção: abra para rodar de novo ou corrigir"),
         tile("Tempo até corrigir", "0 min", "mediana, do erro ao fim do ciclo"),
@@ -3721,15 +3725,16 @@
       if (!dashData) { renderDashSkeleton(); return; }
       box.setAttribute("aria-busy", "false");
       const sum = summarize(dashData, dashDays);
-      localStorage.setItem(DASH_SHAPE_KEY, JSON.stringify({
-        empty: !sum.total, agents: sum.agents.length, recurring: sum.recurring.length,
-      }));
       const c = (key) => sum.counts[key] || 0;
       const finished = c("fixed") + c("failed");
+      localStorage.setItem(DASH_SHAPE_KEY, JSON.stringify({
+        empty: !sum.total, agents: sum.agents.length, recurring: sum.recurring.length,
+        finished: finishedText(c("fixed"), finished),
+      }));
       const rate = finished ? Math.round((c("fixed") / finished) * 100) : null;
       const cards = [
         kpi("Taxa de correção", rate === null ? "—" : `${rate}%`,
-          finished ? `${c("fixed")} de ${finished} que terminaram (sem contar externos)` : "nenhum ciclo terminou no período",
+          finishedText(c("fixed"), finished),
           null, true, () => openIncidents({ outcome: "fixed" })),
         kpi("Incidentes", fmt(sum.total), `nos últimos ${dashDays} dias · ${c("external")} externo(s)`,
           null, false, () => openIncidents()),

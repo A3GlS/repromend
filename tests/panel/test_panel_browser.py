@@ -9,7 +9,6 @@ import re
 from datetime import UTC, datetime
 from typing import Any, Protocol
 
-import pytest
 from playwright.sync_api import ConsoleMessage, Page, Route, expect
 
 
@@ -66,15 +65,6 @@ def test_delayed_api_shows_skeleton_and_activity_does_not_jump(
     )
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason=(
-        "Defeito em index.html (renderDashSkeleton): o subtítulo do KPI hero usa "
-        "'0 de 00 que terminaram (sem contar externos)' (2 linhas em 1440x900), "
-        "mas com 0 ciclos finalizados o texto real 'nenhum ciclo terminou no período' "
-        "cabe em 1 linha e desloca #activity em ~10 px (detalhes em PERGUNTAS.md)."
-    ),
-)
 def test_delayed_api_hero_kpi_does_not_jump_without_finished_cycles(
     panel_page: Page,
     panel_url: str,
