@@ -17,11 +17,4 @@ htmlcov/
 .env
 .env.*
 !.env.example
-.repromend/state.db
-.repromend/events/
-.repromend/outcomes/
-.repromend/pr_drafts/
-.repromend/*.log
-.repromend/llm/
-.repromend/memory/
-.repromend/progress/
+.repromend/
