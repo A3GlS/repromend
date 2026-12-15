@@ -1,23 +1,23 @@
-name: Ideia ou melhoria
-description: Algo que o ReproMend poderia fazer.
-labels: [melhoria]
+name: Idea or improvement
+description: Something ReproMend could do.
+labels: [enhancement]
 body:
   - type: textarea
     id: problema
     attributes:
-      label: Qual problema isso resolve
-      description: O que você tenta fazer hoje e onde trava.
+      label: What problem does this solve
+      description: What you are trying to do today and where you get stuck.
     validations:
       required: true
   - type: textarea
     id: proposta
     attributes:
-      label: O que você propõe
+      label: What you propose
   - type: dropdown
     id: ajuda
     attributes:
-      label: Você quer implementar?
+      label: Do you want to implement it?
       options:
-        - Sim, eu abro o PR
-        - Talvez, com alguma orientação
-        - Não, só a ideia
+        - "Yes, I'll open the PR"
+        - "Maybe, with some guidance"
+        - "No, just the idea"

@@ -1,19 +1,19 @@
-## O que muda
+## What changes
 
-<!-- Uma ou duas frases: o que este PR faz e por quê. Se fecha uma issue: "Fecha #123". -->
+<!-- One or two sentences: what this PR does and why. If it closes an issue, write "Closes #123". -->
 
-## Como testei
+## How I tested it
 
-<!-- Comandos que você rodou e o que viu. Mudança no painel: um print ajuda muito. -->
+<!-- The commands you ran and what you saw. For panel changes, a screenshot helps a lot. -->
 
-- [ ] `ruff check .` e `mypy src` sem erros
-- [ ] `pytest -q` passando, com teste novo para o que mudou
-- [ ] Mudança no painel: abri o `/ui` e conferi no tema escuro e no claro
+- [ ] `ruff check .` and `mypy src` with no errors
+- [ ] `pytest -q` passing, with a new test for what changed
+- [ ] Panel change: I opened `/ui` and checked it in the dark and light themes
 
-## Segurança
+## Security
 
-O ReproMend roda código gerado por modelo e lê erros de produção. Marque o que vale:
+ReproMend runs code written by a model and reads production errors. Check what applies:
 
-- [ ] Não enfraquece os guardrails, o isolamento da sandbox (rede interna, sem privilégios) nem o `auto_merge` desligado por padrão
-- [ ] Nada de fora (payload de erro, diff, resposta do modelo) vira instrução ou comando sem passar pelas marcações de dado externo
-- [ ] Nenhuma chave, token ou dado pessoal em código, teste ou log
+- [ ] Doesn't weaken the guardrails, the sandbox isolation (internal network, no privileges) or `auto_merge` being off by default
+- [ ] Nothing external (error payload, diff, model response) becomes an instruction or a command without going through the external-data markers
+- [ ] No key, token or personal data in code, tests or logs

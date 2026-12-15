@@ -1,5 +1,5 @@
 blank_issues_enabled: false
 contact_links:
-  - name: Falha de segurança
+  - name: Security vulnerability
     url: https://github.com/Boarreto/repromend/security/advisories/new
-    about: Relato privado. Não abra issue pública para vulnerabilidade.
+    about: Private report. Don't open a public issue for a vulnerability.

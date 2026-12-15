@@ -1,22 +1,24 @@
 name: Bug
-description: Algo não funciona como o README diz.
+description: Something doesn't work the way the README says.
 labels: [bug]
 body:
   - type: markdown
     attributes:
       value: |
-        Antes de abrir: **não cole chaves, tokens nem dados de produção.** Falha de segurança vai pelo relato privado (veja o SECURITY.md), não por issue.
+        Before you open this: **don't paste keys, tokens or production data.** Report security problems privately (see SECURITY.md), not in an issue.
+
+        English is preferred, but Portuguese is welcome too.
   - type: textarea
     id: o-que
     attributes:
-      label: O que aconteceu
-      description: E o que você esperava que acontecesse.
+      label: What happened
+      description: And what you expected to happen.
     validations:
       required: true
   - type: textarea
     id: passos
     attributes:
-      label: Como reproduzir
+      label: How to reproduce
       placeholder: |
         1. repromend serve ...
         2. ...
@@ -25,13 +27,13 @@ body:
   - type: textarea
     id: saida
     attributes:
-      label: Saída ou log
-      description: O trecho que importa, sem segredos.
+      label: Output or log
+      description: Only the part that matters, with no secrets.
       render: text
   - type: input
     id: versoes
     attributes:
-      label: Versões
-      placeholder: "ReproMend 0.2.0, Python 3.12, Windows 11, Docker 27, modelo gemini/gemini-3.5-flash"
+      label: Versions
+      placeholder: "ReproMend 0.2.0, Python 3.12, Windows 11, Docker 27, model gemini/gemini-3.5-flash"
     validations:
       required: true
