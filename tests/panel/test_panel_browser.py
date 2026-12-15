@@ -1,0 +1,345 @@
+# SPDX-License-Identifier: MIT
+# Copyright (c) 2026 Vitor Alberto Boarreto
+# Provided "AS IS", without warranty of any kind. See LICENSE.
+"""Testes do painel web (/ui) no navegador real com Playwright."""
+
+from __future__ import annotations
+
+import re
+from datetime import UTC, datetime
+from typing import Any, Protocol
+
+import pytest
+from playwright.sync_api import ConsoleMessage, Page, Route, expect
+
+
+class _ApiGate(Protocol):
+    def hold(self, path_prefix: str) -> None: ...
+    def override_json(self, path_prefix: str, payload: dict[str, Any]) -> None: ...
+    def clear_override(self) -> None: ...
+    def wait_intercepted(self, timeout: float = 10.0) -> bool: ...
+    def release(self) -> None: ...
+
+
+def test_delayed_api_shows_skeleton_and_activity_does_not_jump(
+    panel_page: Page,
+    panel_url: str,
+    api_gate: _ApiGate,
+) -> None:
+    """Na segunda visita (1440x900), skeleton aparece e #activity não pula com o dashboard."""
+    # Primeira visita: grava o formato do dashboard no localStorage.
+    panel_page.goto(f"{panel_url}/ui")
+    expect(panel_page.locator("#dash svg").first).to_be_visible()
+    expect(panel_page.locator("#activity .feed li").first).to_be_visible()
+
+    # Segunda visita com /api/incidents segurada pelo servidor para o skeleton aparecer de verdade.
+    api_gate.hold("/api/incidents")
+    try:
+        panel_page.reload()
+        assert api_gate.wait_intercepted(timeout=10.0), "Pedido de /api/incidents não chegou."
+
+        expect(panel_page.locator("#dash .skel").first).to_be_visible()
+        expect(panel_page.locator("#dash")).to_have_attribute("aria-busy", "true")
+        expect(panel_page.locator("#status")).to_have_attribute("aria-busy", "false")
+        expect(panel_page.locator("#activity")).to_have_attribute("aria-busy", "false")
+
+        box_before = panel_page.locator("#activity").bounding_box()
+        assert box_before is not None
+        y_before = box_before["y"]
+    finally:
+        api_gate.release()
+
+    expect(panel_page.locator("#dash")).to_have_attribute("aria-busy", "false")
+    expect(panel_page.locator("#dash .skel")).to_have_count(0)
+    expect(panel_page.locator("#dash svg").first).to_be_visible()
+    # Aguarda os dois frames usados pelos gráficos SVG para ajustar a largura real.
+    panel_page.evaluate(
+        "() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))"
+    )
+
+    box_after = panel_page.locator("#activity").bounding_box()
+    assert box_after is not None
+    y_after = box_after["y"]
+    delta = abs(y_after - y_before)
+    assert delta <= 2.0, (
+        f"Topo de #activity mudou {delta:.2f}px (antes={y_before:.2f}, depois={y_after:.2f})."
+    )
+
+
+@pytest.mark.xfail(
+    strict=True,
+    reason=(
+        "Defeito em index.html (renderDashSkeleton): o subtítulo do KPI hero usa "
+        "'0 de 00 que terminaram (sem contar externos)' (2 linhas em 1440x900), "
+        "mas com 0 ciclos finalizados o texto real 'nenhum ciclo terminou no período' "
+        "cabe em 1 linha e desloca #activity em ~10 px (detalhes em PERGUNTAS.md)."
+    ),
+)
+def test_delayed_api_hero_kpi_does_not_jump_without_finished_cycles(
+    panel_page: Page,
+    panel_url: str,
+    api_gate: _ApiGate,
+) -> None:
+    """Mesmo sem ciclos terminados no período, #activity não deveria deslocar após o skeleton."""
+    now_iso = datetime.now(UTC).isoformat()
+    api_gate.override_json(
+        "/api/incidents",
+        {
+            "incidents": [
+                {
+                    "event_id": "inc-only-pending",
+                    "timestamp": now_iso,
+                    "exception_type": "ValueError",
+                    "exception_message": "erro fictício em andamento",
+                    "culprit_file": "app/modules/estoque/validator.py",
+                    "culprit_function": "validar_lote",
+                    "agent": "estoque-guardian",
+                    "status": "running",
+                    "last_step": "received",
+                    "updated_at": now_iso,
+                }
+            ]
+        },
+    )
+
+    panel_page.goto(f"{panel_url}/ui")
+    expect(panel_page.locator("#dash")).to_have_attribute("aria-busy", "false")
+    expect(panel_page.locator("#dash svg").first).to_be_visible()
+
+    api_gate.hold("/api/incidents")
+    try:
+        panel_page.reload()
+        assert api_gate.wait_intercepted(timeout=10.0)
+        expect(panel_page.locator("#dash")).to_have_attribute("aria-busy", "true")
+        expect(panel_page.locator("#status")).to_have_attribute("aria-busy", "false")
+        expect(panel_page.locator("#activity")).to_have_attribute("aria-busy", "false")
+        box_before = panel_page.locator("#activity").bounding_box()
+        assert box_before is not None
+        y_before = box_before["y"]
+    finally:
+        api_gate.release()
+
+    expect(panel_page.locator("#dash")).to_have_attribute("aria-busy", "false")
+    expect(panel_page.locator("#dash svg").first).to_be_visible()
+    panel_page.evaluate(
+        "() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))"
+    )
+    box_after = panel_page.locator("#activity").bounding_box()
+    assert box_after is not None
+    assert abs(box_after["y"] - y_before) <= 2.0
+
+
+def test_reload_preserves_screen_incident_and_connector(
+    panel_page: Page,
+    panel_url: str,
+) -> None:
+    """F5 mantém a tela atual, o incidente selecionado e o conector aberto."""
+    panel_page.goto(f"{panel_url}/ui")
+    expect(panel_page.locator("#dash svg").first).to_be_visible()
+
+    panel_page.locator("#tab-incidents").click()
+    expect(panel_page.locator("#incidents")).to_be_visible()
+    expect(panel_page.locator("#list .item")).to_have_count(14)
+
+    panel_page.locator("#list .item", has_text="KeyError").first.click()
+    expect(panel_page).to_have_url(re.compile(r"#incidents/inc-fail-02$"))
+    expect(panel_page.locator("#detail")).to_contain_text("inc-fail-02")
+    expect(panel_page.locator("#detail")).to_contain_text("KeyError")
+
+    panel_page.reload()
+    expect(panel_page).to_have_url(re.compile(r"#incidents/inc-fail-02$"))
+    expect(panel_page.locator("#tab-incidents")).to_have_attribute("aria-selected", "true")
+    expect(panel_page.locator("#incidents")).to_be_visible()
+    expect(panel_page.locator("#detail")).to_contain_text("inc-fail-02")
+    expect(panel_page.locator("#detail")).to_contain_text("KeyError")
+
+    panel_page.locator("#tab-connections").click()
+    expect(panel_page.locator("#connections")).to_be_visible()
+    github_btn = panel_page.locator('.conn-nav [data-conn="github"]')
+    expect(github_btn).to_be_visible()
+    github_btn.click()
+    expect(panel_page).to_have_url(re.compile(r"#connections/github$"))
+    expect(github_btn).to_have_attribute("aria-selected", "true")
+
+    panel_page.reload()
+    expect(panel_page).to_have_url(re.compile(r"#connections/github$"))
+    expect(panel_page.locator("#tab-connections")).to_have_attribute("aria-selected", "true")
+    expect(panel_page.locator("#connections")).to_be_visible()
+    expect(panel_page.locator('.conn-nav [data-conn="github"]')).to_have_attribute(
+        "aria-selected", "true"
+    )
+
+
+def test_browser_back_button_returns_to_previous_screen(
+    panel_page: Page,
+    panel_url: str,
+) -> None:
+    """O botão voltar do navegador retorna para a tela anterior."""
+    panel_page.goto(f"{panel_url}/ui")
+    expect(panel_page.locator("#view-title")).to_have_text("Início")
+    expect(panel_page.locator("#home")).to_be_visible()
+
+    panel_page.locator("#tab-incidents").click()
+    expect(panel_page.locator("#view-title")).to_have_text("Incidentes")
+    expect(panel_page.locator("#incidents")).to_be_visible()
+
+    panel_page.locator("#tab-connections").click()
+    expect(panel_page.locator("#view-title")).to_have_text("Conexões")
+    expect(panel_page.locator("#connections")).to_be_visible()
+
+    panel_page.go_back()
+    expect(panel_page.locator("#view-title")).to_have_text("Incidentes")
+    expect(panel_page.locator("#tab-incidents")).to_have_attribute("aria-selected", "true")
+    expect(panel_page.locator("#incidents")).to_be_visible()
+
+    panel_page.go_back()
+    expect(panel_page.locator("#view-title")).to_have_text("Início")
+    expect(panel_page.locator("#tab-home")).to_have_attribute("aria-selected", "true")
+    expect(panel_page.locator("#home")).to_be_visible()
+
+
+def test_query_incident_opens_target_incident(
+    panel_page: Page,
+    panel_url: str,
+) -> None:
+    """Link com ?incident=<id> abre diretamente o incidente pedido."""
+    panel_page.goto(f"{panel_url}/ui?incident=inc-ext-01")
+    expect(panel_page.locator("#tab-incidents")).to_have_attribute("aria-selected", "true")
+    expect(panel_page.locator("#incidents")).to_be_visible()
+    expect(panel_page.locator("#home")).to_be_hidden()
+    expect(panel_page.locator("#detail")).to_contain_text("inc-ext-01")
+    expect(panel_page.locator("#detail")).to_contain_text("TimeoutError")
+
+
+def test_invalid_hash_opens_home_without_console_errors(
+    panel_page: Page,
+    panel_url: str,
+) -> None:
+    """Um hash inválido cai no Início sem erros no console nem exceções de página."""
+    page_errors: list[str] = []
+    console_errors: list[str] = []
+
+    def _on_console(msg: ConsoleMessage) -> None:
+        if msg.type != "error":
+            return
+        url = (msg.location or {}).get("url") or ""
+        # O bloqueio intencional de fontes externas gera ERR_BLOCKED_BY_CLIENT no Chromium.
+        if url and not url.startswith(panel_url) and "ERR_BLOCKED_BY_CLIENT" in msg.text:
+            return
+        console_errors.append(f"{msg.text} ({url})")
+
+    panel_page.on("pageerror", lambda exc: page_errors.append(str(exc)))
+    panel_page.on("console", _on_console)
+
+    panel_page.goto(f"{panel_url}/ui#tela-invalida/nao-existe")
+    expect(panel_page.locator("#view-title")).to_have_text("Início")
+    expect(panel_page.locator("#tab-home")).to_have_attribute("aria-selected", "true")
+    expect(panel_page.locator("#home")).to_be_visible()
+    expect(panel_page.locator("#dash svg").first).to_be_visible()
+    expect(panel_page.locator("#activity .feed li").first).to_be_visible()
+
+    assert page_errors == [], f"Exceções no navegador: {page_errors}"
+    assert console_errors == [], f"Erros no console: {console_errors}"
+
+
+def test_api_offline_shows_daemon_message_without_leftover_skeletons(
+    panel_page: Page,
+    panel_url: str,
+) -> None:
+    """Com a API fora do ar, o painel avisa e limpa todos os skeletons."""
+
+    def _fail_api(route: Route) -> None:
+        route.abort("connectionrefused")
+
+    panel_page.route(f"{panel_url}/api/**", _fail_api)
+
+    panel_page.goto(f"{panel_url}/ui")
+    expect(panel_page.locator("#live-text")).to_have_text("Daemon fora do ar")
+    expect(panel_page.locator("#dash")).to_contain_text("Sem resposta do daemon.")
+    expect(panel_page.locator("#activity")).to_contain_text("Sem resposta do daemon.")
+    expect(panel_page.locator("#home .skel")).to_have_count(0)
+    expect(panel_page.locator("#meta .skel")).to_have_count(0)
+
+    panel_page.goto(f"{panel_url}/ui#incidents")
+    expect(panel_page.locator("#list")).to_contain_text("Sem resposta do daemon.")
+    expect(panel_page.locator("#incidents .skel")).to_have_count(0)
+
+
+def test_filters_and_activity_pagination_work(
+    panel_page: Page,
+    panel_url: str,
+) -> None:
+    """Paginação de 'Atividade ao vivo' e filtros de incidentes funcionam de ponta a ponta."""
+    panel_page.goto(f"{panel_url}/ui")
+    expect(panel_page.locator("#activity .feed li")).to_have_count(15)
+    expect(panel_page.locator("#activity .pager")).to_contain_text("página 1 de 3")
+    first_page_top = panel_page.locator("#activity .feed li").first.inner_text()
+
+    panel_page.get_by_role("button", name="Mais antigos ›").click()
+    expect(panel_page.locator("#activity .pager")).to_contain_text("página 2 de 3")
+    expect(panel_page.locator("#activity .feed li")).to_have_count(15)
+    second_page_top = panel_page.locator("#activity .feed li").first.inner_text()
+    assert second_page_top != first_page_top
+
+    panel_page.get_by_role("button", name="Mais antigos ›").click()
+    expect(panel_page.locator("#activity .pager")).to_contain_text("página 3 de 3")
+    expect(panel_page.locator("#activity .feed li")).to_have_count(1)
+
+    panel_page.get_by_role("button", name="Voltar ao ao vivo").click()
+    expect(panel_page.locator("#activity .pager")).to_contain_text("página 1 de 3")
+    expect(panel_page.locator("#activity .feed li")).to_have_count(15)
+
+    panel_page.locator("#tab-incidents").click()
+    expect(panel_page.locator("#list .item")).to_have_count(14)
+
+    filters = panel_page.locator("#filters button.chip")
+    filters.filter(has_text="Precisam de você").click()
+    expect(filters.filter(has_text="Precisam de você")).to_have_attribute("aria-pressed", "true")
+    expect(panel_page.locator("#list .item")).to_have_count(2)
+    expect(panel_page.locator("#list .item").first).to_contain_text("KeyError")
+
+    filters.filter(has_text="Corrigidos").click()
+    expect(filters.filter(has_text="Corrigidos")).to_have_attribute("aria-pressed", "true")
+    expect(panel_page.locator("#list .item")).to_have_count(10)
+
+    filters.filter(has_text="Externos").click()
+    expect(filters.filter(has_text="Externos")).to_have_attribute("aria-pressed", "true")
+    expect(panel_page.locator("#list .item")).to_have_count(1)
+    expect(panel_page.locator("#list .item").first).to_contain_text("TimeoutError")
+
+    filters.filter(has_text="Em andamento").click()
+    expect(filters.filter(has_text="Em andamento")).to_have_attribute("aria-pressed", "true")
+    expect(panel_page.locator("#list .item")).to_have_count(1)
+    expect(panel_page.locator("#list .item").first).to_contain_text("ValueError")
+
+    filters.filter(has_text="Todos").click()
+    expect(filters.filter(has_text="Todos")).to_have_attribute("aria-pressed", "true")
+    expect(panel_page.locator("#list .item")).to_have_count(14)
+
+
+def test_light_and_dark_themes_persist_after_reload(
+    panel_page: Page,
+    panel_url: str,
+) -> None:
+    """Os temas claro e escuro continuam aplicados depois do F5."""
+    panel_page.goto(f"{panel_url}/ui")
+    expect(panel_page.locator("html")).to_have_attribute("data-theme", "dark")
+
+    light_btn = panel_page.locator('#theme [data-theme-value="light"]')
+    dark_btn = panel_page.locator('#theme [data-theme-value="dark"]')
+
+    light_btn.click()
+    expect(panel_page.locator("html")).to_have_attribute("data-theme", "light")
+    expect(light_btn).to_have_attribute("aria-checked", "true")
+
+    panel_page.reload()
+    expect(panel_page.locator("html")).to_have_attribute("data-theme", "light")
+    expect(light_btn).to_have_attribute("aria-checked", "true")
+
+    dark_btn.click()
+    expect(panel_page.locator("html")).to_have_attribute("data-theme", "dark")
+    expect(dark_btn).to_have_attribute("aria-checked", "true")
+
+    panel_page.reload()
+    expect(panel_page.locator("html")).to_have_attribute("data-theme", "dark")
+    expect(dark_btn).to_have_attribute("aria-checked", "true")

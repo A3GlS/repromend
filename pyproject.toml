@@ -40,6 +40,9 @@ dev = [
     "mypy>=1.13.0",
     "types-PyYAML>=6.0.12",
 ]
+panel = [
+    "pytest-playwright>=0.6.0",
+]
 
 [project.urls]
 Homepage = "https://github.com/Boarreto/repromend"
@@ -55,6 +58,7 @@ packages = ["src/repromend"]
 [tool.pytest.ini_options]
 pythonpath = ["src"]
 testpaths = ["tests"]
+norecursedirs = [".*", "build", "dist", "*.egg", "venv", ".venv", "panel"]
 
 [tool.coverage.run]
 source = ["repromend"]

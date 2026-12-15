@@ -16,7 +16,15 @@ pytest -q --cov=repromend
 node scripts/check_panel.mjs   # só se mexeu no painel
 ```
 
-A suíte do `pytest` não precisa de Docker nem de modelo; para ver o ciclo inteiro, siga a [demo](examples/demo/README.md). Opcional: `pip install pre-commit && pre-commit install` roda o lint antes de cada commit.
+A suíte do `pytest` não precisa de Docker, navegador nem de modelo; para ver o ciclo inteiro, siga a [demo](examples/demo/README.md). Opcional: `pip install pre-commit && pre-commit install` roda o lint antes de cada commit.
+
+Se mexeu no painel (`/ui`), rode também os testes de navegador (eles ficam fora da coleta padrão do `pytest -q`):
+
+```bash
+pip install -e ".[sdk,daemon,dev,panel]"
+playwright install chromium
+pytest -q tests/panel
+```
 
 ## O que roda no seu PR
 
@@ -26,6 +34,7 @@ Todo PR, inclusive de fork, passa pelos mesmos checks. Eles rodam sem acesso a s
 | :--- | :--- |
 | **Lint, tipos e painel** | `ruff check`, `mypy src` e a sintaxe do JavaScript do painel |
 | **Testes** | `pytest` em Python 3.11 a 3.14, com cobertura mínima de 80% |
+| **Painel** | `pytest -q tests/panel` no Chromium via Playwright (layout, rotas, filtros, paginação e temas) |
 | **Pacote** | o wheel monta, passa no `twine check` e instala num ambiente vazio |
 | **Demo** | os testes da demo e o `repromend smoke` na sandbox Docker |
 | **Segurança** | CodeQL, `pip-audit` e revisão das dependências novas (vulnerabilidade alta ou licença GPL/AGPL barram o PR) |
