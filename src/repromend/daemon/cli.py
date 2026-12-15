@@ -15,6 +15,7 @@ import yaml
 from repromend.daemon import alerts
 from repromend.daemon.auth import TOKEN_ENV, configured_token, is_loopback_host, token_problem
 from repromend.daemon.orchestrator.loop import HealingOrchestrator
+from repromend.daemon.preflight import repo_problem
 from repromend.daemon.proactive import auditor as proactive_auditor
 from repromend.daemon.proactive.diff import collect_changesets
 from repromend.daemon.sandbox.runner import SandboxRunner
@@ -97,6 +98,13 @@ def serve(host: str = "127.0.0.1", port: int = 8787, reload: bool = False) -> No
         raise typer.Exit(code=2)
     shown = "127.0.0.1" if host in ("0.0.0.0", "::") else host
     typer.echo(f"Painel: http://{shown}:{port}/ui (status ao vivo e aba Conexões)")
+    # Só avisa: o painel também mostra o problema, e o arquivo pode ser criado com o daemon no ar.
+    repo = Path(os.getenv("REPROMEND_REPO_PATH", "/workspace/repo")).resolve()
+    missing = repo_problem(
+        repo, Path(os.getenv("REPROMEND_SCOPE_FILE", str(repo / "agent-scope.yaml")))
+    )
+    if missing:
+        typer.echo(f"Atenção: {missing['message']}\n{missing['action']}", err=True)
     uvicorn.run("repromend.daemon.api:app", host=host, port=port, reload=reload)
 
 

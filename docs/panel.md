@@ -19,7 +19,19 @@ A tela atual fica no endereço (`#incidents/<id>`, `#connections/github`): recar
 
 ## O que se configura nele
 
-O que você salva em Conexões vale mais que as variáveis de ambiente e fica em `settings.json`, na pasta de estado. As chaves não voltam ao navegador: o painel mostra só os 4 últimos caracteres. O modelo vai no formato `provedor/modelo`, como `gemini/gemini-3.5-flash`.
+O que você salva em Conexões vale mais que as variáveis de ambiente e fica em `settings.json`, na pasta de estado. As chaves não voltam ao navegador: o painel mostra só os 4 últimos caracteres.
+
+### Modelos
+
+Em **Conexões > Modelos (LLM)** você salva vários modelos, cada um com a sua chave e, se for o caso, o seu servidor:
+
+- **Adicionar:** escolha o provedor, escreva o nome (`gemini-3.5-flash` basta; o painel completa para `gemini/gemini-3.5-flash`) e cole a chave. **Salvar e testar** faz uma chamada curta e, se o modelo responder, passa a usá-lo. Se não responder, ele fica salvo e o que estava em uso continua.
+- **Mesma chave:** um segundo modelo do mesmo provedor pode ficar com o campo da chave vazio.
+- **Trocar:** use o seletor no topo da página ou o botão **Usar**. A troca vale a partir do próximo ciclo; um ciclo que já começou termina com o modelo anterior.
+
+### O painel abriu vazio
+
+Se o modelo, as chaves e os incidentes sumiram, o daemon provavelmente subiu sem `REPROMEND_REPO_PATH` e `REPROMEND_STATE_DIR` e está olhando para outra pasta. O painel e o terminal mostram um aviso quando a pasta da aplicação não existe, não é um repositório Git ou não tem um `agent-scope.yaml` válido.
 
 O `repromend replay` e o `repromend alert-test` não leem o `settings.json`: rodam só com as variáveis de ambiente.
 

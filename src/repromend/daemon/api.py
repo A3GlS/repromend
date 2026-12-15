@@ -10,7 +10,7 @@ import os
 import subprocess
 import threading
 import time
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Callable
 from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Any
@@ -18,6 +18,7 @@ from typing import Any
 import litellm
 from fastapi import BackgroundTasks, Depends, FastAPI, HTTPException, Request, Response
 from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
+from pydantic import BaseModel
 
 from repromend.daemon import alerts
 from repromend.daemon.alerts import build_alert, notify
@@ -30,6 +31,7 @@ from repromend.daemon.auth import (
 from repromend.daemon.cooldown import CooldownStore
 from repromend.daemon.orchestrator.loop import HealingOrchestrator, HealingOutcome
 from repromend.daemon.orchestrator.manual_llm import is_manual_model
+from repromend.daemon.preflight import SCOPE_ERRORS, repo_problem
 from repromend.daemon.proactive import auditor as proactive_auditor
 from repromend.daemon.proactive.diff import collect_changesets, validate_git_ref
 from repromend.daemon.sandbox.runner import SANDBOX_LABEL, SandboxRunner, remove_orphans
@@ -397,13 +399,14 @@ def ui() -> HTMLResponse:
 def info() -> dict[str, Any]:
     try:
         agents = [agent.name for agent in load_scope_config(SCOPE_FILE).agents]
-    except (OSError, ValueError):
+    except SCOPE_ERRORS:
         agents = []
     return {
         "version": "0.2.0",
         "repo_path": str(REPO_PATH),
         "state_dir": str(STATE_DIR.resolve()),
         "model": settings.get("llm_model"),
+        "models": settings.models_view(),
         "agents": agents,
     }
 
@@ -571,6 +574,7 @@ def api_status() -> dict[str, Any]:
         "now": time.time(),
         "jobs": {**jobs, "max": MAX_CONCURRENT_JOBS},
         "docker": _docker_status(),
+        "repo_problem": repo_problem(REPO_PATH, SCOPE_FILE),
         "incidents": {"total": len(incidents), "by_status": by_status},
         "last_event_at": last_event,
         "events_24h": events_24h,
@@ -581,7 +585,11 @@ def api_status() -> dict[str, Any]:
 
 @app.get("/api/settings", dependencies=PROTECTED)
 def api_settings() -> dict[str, Any]:
-    return {"fields": settings.public_view(), "file": str(settings.path.resolve())}
+    return {
+        "fields": settings.public_view(),
+        "models": settings.models_view(),
+        "file": str(settings.path.resolve()),
+    }
 
 
 @app.put("/api/settings", dependencies=PANEL_ACTION)
@@ -596,11 +604,51 @@ def api_update_settings(changes: dict[str, Any]) -> dict[str, Any]:
     return api_settings()
 
 
+class ModelRef(BaseModel):
+    model: str
+
+
+class ModelToSave(ModelRef):
+    api_key: str | None = None
+    api_base: str | None = None
+
+
+def _change_models(change: Callable[[], Any]) -> dict[str, Any]:
+    try:
+        change()
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from None
+    return api_settings()
+
+
+# O nome do modelo tem barra (provedor/modelo), então vai no corpo e não na URL.
+@app.post("/api/models", dependencies=PANEL_ACTION)
+def api_save_model(new: ModelToSave) -> dict[str, Any]:
+    """Guarda um modelo sem trocar o que está em uso; `saved_model` é o nome completo."""
+    name = ""
+
+    def save() -> None:
+        nonlocal name
+        name = settings.save_model(new.model, new.api_key, new.api_base)
+
+    return {**_change_models(save), "saved_model": name}
+
+
+@app.post("/api/models/activate", dependencies=PANEL_ACTION)
+def api_activate_model(ref: ModelRef) -> dict[str, Any]:
+    """Passa a usar um modelo salvo. Um ciclo que já começou termina com o anterior."""
+    return _change_models(lambda: settings.activate_model(ref.model))
+
+
+@app.post("/api/models/remove", dependencies=PANEL_ACTION)
+def api_remove_model(ref: ModelRef) -> dict[str, Any]:
+    return _change_models(lambda: settings.remove_model(ref.model))
+
+
 def _scrub(text: str) -> str:
     """Tira das mensagens de erro qualquer chave configurada (alguns provedores a repetem)."""
-    for name in ("llm_api_key", "github_token", "alert_token", "alert_webhook_url"):
-        secret = settings.get(name)
-        if secret and len(secret) >= 6:
+    for secret in settings.secret_values():
+        if len(secret) >= 6:
             text = text.replace(secret, "…")
     return text[:400]
 
@@ -626,18 +674,26 @@ def _llm_error_message(exc: Exception) -> str:
 
 
 @app.post("/api/connections/llm/test", dependencies=PANEL_ACTION)
-def api_test_llm() -> dict[str, Any]:
+def api_test_llm(ref: ModelRef | None = None) -> dict[str, Any]:
+    """Chama o modelo em uso ou, com `model`, um dos salvos (para testar antes de trocar)."""
     model = settings.get("llm_model") or ""
+    api_key, api_base = settings.get("llm_api_key"), settings.get("llm_api_base")
+    if ref is not None and ref.model != model:
+        if not settings.has_model(ref.model):
+            raise HTTPException(status_code=422, detail="Este modelo não está na lista.")
+        model = ref.model
+        access = settings.model_access(model)
+        api_key, api_base = access.api_key, access.api_base
     if is_manual_model(model):
         return {
             "ok": True,
             "message": "Modo manual: os pedidos viram arquivos na pasta de estado, sem chamar API.",
         }
     extra: dict[str, Any] = {}
-    if settings.get("llm_api_base"):
-        extra["api_base"] = settings.get("llm_api_base")
-    if settings.get("llm_api_key"):
-        extra["api_key"] = settings.get("llm_api_key")
+    if api_base:
+        extra["api_base"] = api_base
+    if api_key:
+        extra["api_key"] = api_key
     started = time.monotonic()
     try:
         litellm.completion(

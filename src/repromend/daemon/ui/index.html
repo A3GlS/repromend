@@ -796,6 +796,15 @@
       background: color-mix(in srgb, var(--warn) 10%, var(--panel));
     }
 
+    #repo-problem {
+      margin: 16px 20px 0;
+      overflow-wrap: anywhere;
+    }
+
+    #repo-problem p {
+      margin: 4px 0 0;
+    }
+
     .banner code {
       overflow-wrap: anywhere;
     }
@@ -1295,6 +1304,93 @@
       align-items: center;
       color: var(--ink);
       font-size: 13px;
+    }
+
+    .model-list {
+      list-style: none;
+      margin: 0;
+      padding: 0;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+
+    .model-list li {
+      display: flex;
+      align-items: center;
+      gap: 8px 12px;
+      flex-wrap: wrap;
+      padding: 10px 12px;
+      border: 1px solid var(--line);
+      border-radius: var(--rm-radius-md);
+    }
+
+    .model-list li.active {
+      background: var(--sel);
+    }
+
+    .model-list .who {
+      flex: 1 1 220px;
+      min-width: 0;
+    }
+
+    .model-list .who b {
+      font: 500 13px var(--rm-font-mono);
+      overflow-wrap: anywhere;
+    }
+
+    .model-list .who div {
+      font-size: 12px;
+      color: var(--muted);
+      overflow-wrap: anywhere;
+    }
+
+    .model-list .actions {
+      margin: 0;
+      gap: 6px;
+    }
+
+    .model-list .actions button {
+      padding: 5px 10px;
+      font-size: 12px;
+    }
+
+    .conn h4 {
+      margin: 0 0 10px;
+      font: 600 14px var(--rm-font-display);
+    }
+
+    .field .hint {
+      font-size: 12px;
+      color: var(--muted);
+      margin-top: 4px;
+    }
+
+    .field .hint a {
+      color: var(--accent);
+    }
+
+    .meta label {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+    }
+
+    .meta select {
+      font: inherit;
+      font-weight: 600;
+      max-width: min(360px, 60vw);
+      padding: 3px 6px;
+      color: var(--ink);
+      background: var(--rm-bg-surface-2);
+      border: 1px solid var(--line);
+      border-radius: var(--rm-radius-sm);
+      cursor: pointer;
+    }
+
+    .meta select:focus-visible {
+      outline: 2px solid var(--accent);
+      outline-offset: 1px;
     }
 
     .src {
@@ -2549,6 +2645,7 @@
       <div class="meta" id="meta"></div>
     </header>
     <form id="auth" hidden></form>
+    <div id="repo-problem" class="banner" role="status" hidden></div>
     <section id="home" role="tabpanel" aria-labelledby="tab-home">
       <div class="dash-head">
         <h2>Resultados</h2>
@@ -2889,7 +2986,7 @@
         const info = await getJson("/api/info");
         meta.setAttribute("aria-busy", "false");
         meta.replaceChildren(
-          el("span", {}, "modelo: ", el("b", {}, info.model)),
+          modelSwitch(info.models),
           el("span", {}, "repo: ", info.repo_path),
           el("span", {}, "agentes: ", info.agents.join(", ") || "—"),
         );
@@ -3254,7 +3351,30 @@
         el("div", { class: "h", title: hint }, hint));
     }
 
+    // Daemon apontado para o lugar errado: o painel abre vazio e parece que tudo sumiu. O aviso
+    // fica guardado para já nascer na tela no F5, sem empurrar o conteúdo depois.
+    const REPO_PROBLEM_KEY = "repromend.repo-problem";
+    let repoProblemShown = null;
+
+    function renderRepoProblem(problem) {
+      const text = JSON.stringify(problem || null);
+      if (text === repoProblemShown) return;
+      repoProblemShown = text;
+      localStorage.setItem(REPO_PROBLEM_KEY, text);
+      const box = document.getElementById("repo-problem");
+      box.hidden = !problem;
+      box.replaceChildren(...(problem ? [el("b", {}, problem.message), el("p", {}, problem.action)] : []));
+    }
+
+    function savedRepoProblem() {
+      try {
+        const saved = JSON.parse(localStorage.getItem(REPO_PROBLEM_KEY));
+        return saved && saved.message && saved.action ? saved : null;
+      } catch (_) { return null; }
+    }
+
     function renderStatus(st) {
+      renderRepoProblem(st.repo_problem);
       const c = st.connections;
       const jobs = st.jobs;
       const busy = jobs.running > 0;
@@ -3712,7 +3832,7 @@
           el("a", { href: "#", onclick: (ev) => { ev.preventDefault(); selected = e.event_id; openKeys.clear(); showView("incidents"); } },
             `${e.exception_type} · ${e.event_id}`))))
           : el("div", { class: "info" }, "Nada ainda. Quando a aplicação mandar um erro, cada passo do agente aparece aqui."),
-        pager);
+        ...(pager ? [pager] : []));
     }
 
     // ---------- Abas ----------
@@ -3790,11 +3910,31 @@
 
     // ---------- Conexões ----------
 
-    const MODEL_SUGGESTIONS = [
-      "anthropic/claude-sonnet-5-5", "anthropic/claude-opus-5-5", "anthropic/claude-haiku-5-5",
-      "gemini/gemini-3.5-flash", "gemini/gemini-3.5-flash-lite",
-      "manual/piloto",
+    // `key` é o prefixo do LiteLLM. "Outro" não tem: a pessoa escreve provedor/modelo.
+    const PROVIDERS = [
+      { key: "gemini", name: "Google Gemini", models: ["gemini-3.5-flash", "gemini-3.5-flash-lite"],
+        keyUrl: "https://aistudio.google.com/apikey" },
+      { key: "anthropic", name: "Anthropic (Claude)",
+        models: ["claude-sonnet-5-5", "claude-opus-5-5", "claude-haiku-5-5"],
+        keyUrl: "https://console.anthropic.com/settings/keys" },
+      { key: "openai", name: "OpenAI", models: [], keyUrl: "https://platform.openai.com/api-keys" },
+      { key: "ollama_chat", name: "Ollama (na sua rede)", models: [], server: "http://127.0.0.1:11434", noKey: true },
+      { key: "", name: "Outro provedor (LiteLLM)", models: [], server: "" },
+      { key: "manual", name: "Manual (sem API)", models: ["piloto"], noKey: true },
     ];
+    const providerOf = (model) => PROVIDERS.find((p) => p.key && model.startsWith(`${p.key}/`))
+      || PROVIDERS.find((p) => !p.key);
+
+    // Aceita o nome como a pessoa costuma copiar: "Gemini 3.5 Flash", "gemini-3.5-flash" ou já
+    // com o provedor. O daemon confere de novo.
+    function fullModelName(provider, text) {
+      let name = text.trim();
+      if (["gemini", "anthropic", "openai"].includes(provider.key)) name = name.toLowerCase().replace(/\s+/g, "-");
+      const complete = name.startsWith("models/") || PROVIDERS.some((p) => p.key && name.startsWith(`${p.key}/`));
+      return !provider.key || complete ? name : `${provider.key}/${name}`;
+    }
+
+    let models = [];
     let fields = {};
     let settingsFile = "";
 
@@ -3819,7 +3959,6 @@
       } else {
         control = el("input", {
           id, type: f.secret ? "password" : "text", autocomplete: "off", spellcheck: "false",
-          list: f.name === "llm_model" ? "model-list" : null,
           value: f.secret ? "" : (f.source === "padrão" ? "" : f.value || ""),
           placeholder: f.secret ? (f.configured ? `configurada ${f.value} · digite para trocar` : "cole aqui")
             : (f.source === "padrão" ? f.value : ""),
@@ -3967,11 +4106,189 @@
     function applySettings(data) {
       fields = Object.fromEntries(data.fields.map((f) => [f.name, f]));
       settingsFile = data.file;
+      models = data.models;
+    }
+
+    // ---------- Modelos ----------
+
+    // Depois de qualquer mudança: lista, seletor do topo e situação mostram a mesma coisa.
+    function applyModels(data) {
+      applySettings(data);
+      const list = document.getElementById("model-list");
+      if (list) list.replaceChildren(...modelRows());
+      loadInfo();
+      return loadStatus();
+    }
+
+    async function useModel(model) {
+      try {
+        await applyModels(await getJson("/api/models/activate", "POST", { model }));
+        toast(`Em uso: ${model}. Vale a partir do próximo ciclo.`);
+      } catch (err) {
+        toast(`Não deu para trocar: ${err.message}`, true);
+        loadInfo();
+      }
+    }
+
+    function modelSwitch(list) {
+      const select = el("select", {
+        onchange: (ev) => {
+          if (ev.target.value) { useModel(ev.target.value); return; }
+          ev.target.value = list.find((m) => m.active).model;
+          showView("connections", "llm");
+        },
+      },
+        list.map((m) => el("option", { value: m.model, selected: m.active }, m.model + (m.ready ? "" : " (falta a chave)"))),
+        el("option", { value: "" }, "Adicionar modelo…"));
+      return el("label", {}, "modelo:", select);
+    }
+
+    function modelRows() {
+      return models.map((m) => {
+        const provider = providerOf(m.model);
+        const button = (text, onclick, secondary = true) => el("button", {
+          type: "button", class: secondary ? "secondary" : "", "aria-label": `${text}: ${m.model}`,
+          onclick: async (ev) => {
+            const target = ev.currentTarget;
+            target.disabled = true;
+            try { await onclick(); } finally { target.disabled = false; }
+          },
+        }, text);
+        const details = [provider.name,
+          m.manual ? "responde por arquivo" : m.key ? `chave ${m.key}` : m.ready ? "sem chave" : "falta a chave",
+          m.api_base].filter(Boolean).join(" · ");
+        return el("li", { class: m.active ? "active" : "" },
+          el("div", { class: "who" }, el("b", {}, m.model), el("div", { class: m.ready ? "" : "bad" }, details)),
+          el("div", { class: "actions" },
+            m.active ? el("span", { class: "pill ok" }, "em uso") : button("Usar", () => useModel(m.model), false),
+            button("Testar", () => testModel(m.model)),
+            m.manual ? null : button(m.key ? "Trocar chave" : "Pôr chave", async () => editModel(m)),
+            m.active || !m.saved ? null : button("Remover", async () => {
+              if (!confirm(`Remover ${m.model} e a chave dele deste painel?`)) return;
+              try { await applyModels(await getJson("/api/models/remove", "POST", { model: m.model })); }
+              catch (err) { toast(err.message, true); }
+            })));
+      });
+    }
+
+    async function testModel(model) {
+      const box = document.getElementById("model-result");
+      box.replaceChildren(`Testando ${model}…`);
+      try {
+        const result = await getJson("/api/connections/llm/test", "POST", { model });
+        say(box, result.ok, result.ok ? result.message : `${model}: ${result.message}`);
+        return result.ok;
+      } catch (err) { say(box, false, err.message); return false; }
+    }
+
+    // Leva o modelo para o formulário de baixo: salvar com o mesmo nome atualiza a chave.
+    function editModel(m) {
+      const provider = providerOf(m.model);
+      document.getElementById("new-provider").value = provider.key;
+      syncModelForm();
+      document.getElementById("new-model").value = provider.key ? m.model.slice(provider.key.length + 1) : m.model;
+      document.getElementById("new-server").value = m.api_base || "";
+      syncKeyHint();
+      const key = document.getElementById(provider.noKey ? "new-server" : "new-key");
+      key.scrollIntoView({ block: "center" });
+      key.focus();
+    }
+
+    const formProvider = () => PROVIDERS.find((p) => p.key === document.getElementById("new-provider").value);
+
+    function syncModelForm() {
+      const provider = formProvider();
+      const input = document.getElementById("new-model");
+      input.value = "";
+      input.placeholder = provider.models[0] || (provider.key ? "nome do modelo" : "provedor/modelo");
+      document.getElementById("new-model-list").replaceChildren(...provider.models.map((m) => el("option", { value: m })));
+      const server = document.getElementById("new-server");
+      server.value = provider.key === "ollama_chat" ? provider.server : "";
+      server.closest(".field").hidden = provider.server === undefined;
+      const key = document.getElementById("new-key");
+      key.value = "";
+      key.closest(".field").hidden = !!provider.noKey;
+      syncKeyHint();
+    }
+
+    function syncKeyHint() {
+      const provider = formProvider();
+      const server = document.getElementById("new-server").value.trim() || null;
+      const name = fullModelName(provider, document.getElementById("new-model").value);
+      const same = models.filter((m) => m.key && m.api_base === server);
+      const known = same.find((m) => m.model === name)
+        || same.find((m) => m.model.split("/")[0] === name.split("/")[0]);
+      document.getElementById("new-key").placeholder = known ? `vazio: usa a já salva (${known.key})` : "cole aqui";
+      document.getElementById("new-key-hint").replaceChildren(...(provider.keyUrl
+        ? ["Não tem uma? ", el("a", { href: provider.keyUrl, target: "_blank", rel: "noopener noreferrer" },
+          `Criar chave em ${new URL(provider.keyUrl).hostname}`)] : []));
+    }
+
+    async function addModel(box) {
+      const provider = formProvider();
+      const text = document.getElementById("new-model").value || provider.models[0] || "";
+      if (!text.trim()) { say(box, false, "Escreva o nome do modelo."); return; }
+      const hadReady = models.some((m) => m.active && m.ready);
+      let name;
+      try {
+        const data = await getJson("/api/models", "POST", {
+          model: fullModelName(provider, text),
+          api_key: document.getElementById("new-key").value.trim() || null,
+          api_base: document.getElementById("new-server").value.trim() || null,
+        });
+        name = data.saved_model;
+        await applyModels(data);
+      } catch (err) { say(box, false, err.message); return; }
+      document.getElementById("new-key").value = "";
+      syncKeyHint();
+      const works = await testModel(name);
+      // Um modelo que não respondeu não tira do lugar um que funciona.
+      if (works || !hadReady) {
+        if (!models.some((m) => m.active && m.model === name)) await useModel(name);
+      } else if (!models.some((m) => m.active && m.model === name)) {
+        box.append(" Ele ficou salvo, mas o modelo em uso não mudou.");
+      }
+    }
+
+    function modelsCard() {
+      const box = el("div", { class: "result", role: "status", id: "model-result" });
+      const field = (id, label, control, hint) => el("div", { class: "field" },
+        el("label", { for: id }, label), control, hint || null);
+      const form = el("form", {
+        class: "section",
+        onsubmit: async (ev) => {
+          ev.preventDefault();
+          const submit = form.querySelector("button[type=submit]");
+          submit.disabled = true;
+          try { await addModel(box); } finally { submit.disabled = false; }
+        },
+      },
+        el("h4", {}, "Adicionar modelo"),
+        field("new-provider", "Provedor", el("select", { id: "new-provider", onchange: syncModelForm },
+          PROVIDERS.map((p) => el("option", { value: p.key }, p.name)))),
+        field("new-model", "Modelo", el("input", {
+          id: "new-model", type: "text", list: "new-model-list", autocomplete: "off", spellcheck: "false", oninput: syncKeyHint,
+        })),
+        el("datalist", { id: "new-model-list" }),
+        field("new-key", "Chave da API", el("input", { id: "new-key", type: "password", autocomplete: "new-password" }),
+          el("div", { class: "hint", id: "new-key-hint" })),
+        field("new-server", "Servidor (URL)", el("input", {
+          id: "new-server", type: "text", autocomplete: "off", spellcheck: "false", placeholder: "http://…", oninput: syncKeyHint,
+        })),
+        el("div", { class: "actions" }, el("button", { type: "submit" }, "Salvar e testar")),
+        box);
+      const card = el("div", { class: "card conn" },
+        connHead("llm", "Modelos (LLM)"),
+        el("p", { class: "sub" }, "Quem escreve o teste de reprodução e a correção. Salve vários e troque quando quiser, "
+          + "aqui ou no topo da página. O teste faz uma chamada curta ao modelo."),
+        el("ul", { class: "model-list", id: "model-list" }, modelRows()),
+        form);
+      return card;
     }
 
     // Cada conector tem a sua tela; a lista à esquerda mostra a situação de todos.
     const CONNECTORS = [
-      { key: "llm", name: "Modelo (LLM)" },
+      { key: "llm", name: "Modelos (LLM)" },
       { key: "sdk", name: "Sua aplicação (SDK)" },
       { key: "github", name: "GitHub" },
       { key: "alerts", name: "Alertas" },
@@ -4004,9 +4321,7 @@
     }
 
     function connPane(key) {
-      if (key === "llm") return connCard("llm", "Modelo (LLM)", "Quem escreve o teste de reprodução e a correção. "
-        + "Use o formato do LiteLLM (provedor/modelo). Sem API, use manual/piloto.",
-        ["llm_model", "llm_api_key", "llm_api_base"], "/api/connections/llm/test", "Testar o modelo");
+      if (key === "llm") return modelsCard();
       if (key === "github") return connCard("github", "GitHub (Pull Requests)", "Para abrir o PR da correção. "
         + "O token precisa de permissão de escrita em conteúdo e pull requests no repositório.",
         ["github_token", "github_repo", "github_base_branch", "pr_dry_run"],
@@ -4026,6 +4341,7 @@
       const pane = document.getElementById("conn-pane");
       if (pane) {
         pane.replaceChildren(connPane(key));
+        if (key === "llm") syncModelForm();
         pane.scrollTop = 0;
       }
       refreshConnNav();
@@ -4065,8 +4381,7 @@
         el("p", { class: "note" }, "O que você salva aqui vale mais que as variáveis de ambiente e fica em ",
           el("code", {}, settingsFile), ", fora do Git. As chaves nunca voltam para o navegador: "
         + "o painel mostra só os 4 últimos caracteres."));
-      const datalist = el("datalist", { id: "model-list" }, MODEL_SUGGESTIONS.map((m) => el("option", { value: m })));
-      root.replaceChildren(nav, el("section", { id: "conn-pane", class: "conn-pane", role: "tabpanel" }), datalist);
+      root.replaceChildren(nav, el("section", { id: "conn-pane", class: "conn-pane", role: "tabpanel" }));
       selectConn(connTab);
     }
 
@@ -4473,6 +4788,7 @@
     applyBotMode(botMode);
 
     document.getElementById("brand-mark").append(drawBot());
+    renderRepoProblem(savedRepoProblem());
     renderMetaSkeleton();
     renderStatusSkeleton();
     renderActivitySkeleton();

@@ -10,6 +10,10 @@ fora do repositório alvo e do Git) e, no Linux/macOS, só o dono do processo l�
 
 As chaves nunca saem do daemon: a API do painel devolve só "configurada" e os 4 últimos
 caracteres. Nada aqui escreve em `os.environ`: quem precisa de um valor pede a este módulo.
+
+O painel guarda vários modelos (`llm_models`), cada um com a sua chave e o seu servidor. O
+que está em uso fica também nos campos `llm_*`, que é o que o resto do daemon lê: trocar de
+modelo copia a ligação dele para lá.
 """
 
 import json
@@ -34,6 +38,16 @@ _REF = re.compile(r"[A-Za-z0-9][A-Za-z0-9._/-]{0,199}")
 _MODEL_PROVIDER = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,49}")
 _MODEL_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9._:/@-]{0,149}")
 MAX_SECRET_CHARS = 500
+MAX_SAVED_MODELS = 30
+_MODEL_FIELDS = ("llm_model", "llm_api_key", "llm_api_base")
+
+
+@dataclass(frozen=True)
+class ModelAccess:
+    """Como falar com um modelo salvo. Vazio: vale a variável de ambiente do provedor."""
+
+    api_key: str | None = None
+    api_base: str | None = None
 
 
 @dataclass(frozen=True)
@@ -108,6 +122,23 @@ def provider_key_env(model: str) -> str | None:
     return None
 
 
+# Nomes que só um provedor usa. O prefixo "models/" é como o Google AI Studio mostra os dele.
+_KNOWN_MODELS = (
+    (re.compile(r"(?:models/)?(gemini-.+)"), "gemini"),
+    (re.compile(r"(claude-.+)"), "anthropic"),
+    (re.compile(r"((?:gpt|chatgpt)-.+)"), "openai"),
+)
+
+
+def complete_model_name(value: str) -> str:
+    """Põe o provedor na frente quando o nome do modelo não deixa dúvida de qual é."""
+    for pattern, provider in _KNOWN_MODELS:
+        match = pattern.fullmatch(value)
+        if match:
+            return f"{provider}/{match.group(1)}"
+    return value
+
+
 def mask(value: str) -> str:
     return f"…{value[-4:]}" if len(value) > 8 else "…"
 
@@ -128,6 +159,8 @@ def _validate(field: Field, value: str) -> str:
         raise ValueError(f"{field.label}: use o formato dono/nome")
     if field.kind == "ref" and (not _REF.fullmatch(value) or ".." in value):
         raise ValueError(f"{field.label}: nome de branch inválido")
+    if field.kind == "model":
+        value = complete_model_name(value)
     if field.kind == "model" and not _is_model_name(value):
         raise ValueError(
             f"{field.label}: use provedor/modelo, por exemplo gemini/gemini-3.5-flash "
@@ -142,22 +175,90 @@ def _validate(field: Field, value: str) -> str:
     return value
 
 
+def _provider(model: str) -> str:
+    return model.partition("/")[0]
+
+
+def _read_models(raw: Any) -> dict[str, ModelAccess]:
+    models: dict[str, ModelAccess] = {}
+    for item in raw if isinstance(raw, list) else []:
+        if not isinstance(item, dict) or not isinstance(item.get("model"), str):
+            continue
+        key, base = item.get("api_key"), item.get("api_base")
+        models[item["model"]] = ModelAccess(
+            key if isinstance(key, str) and key else None,
+            base if isinstance(base, str) and base else None,
+        )
+    return models
+
+
+def _effective_model(data: dict[str, str]) -> str:
+    return data.get("llm_model") or (os.getenv("LLM_MODEL") or "").strip() or DEFAULT_LLM_MODEL
+
+
+def _access(data: dict[str, str]) -> ModelAccess:
+    return ModelAccess(data.get("llm_api_key"), data.get("llm_api_base"))
+
+
+def _known_key(models: dict[str, ModelAccess], model: str, api_base: str | None) -> str | None:
+    """Chave de outro modelo do mesmo provedor e servidor: a conta é a mesma.
+
+    Com o servidor diferente não serve: a chave de um iria parar no outro.
+    """
+    for other, access in models.items():
+        if (
+            access.api_key
+            and _provider(other) == _provider(model)
+            and access.api_base == api_base
+        ):
+            return access.api_key
+    return None
+
+
+def _remember(models: dict[str, ModelAccess], data: dict[str, str]) -> None:
+    """Guarda na lista a ligação do modelo em uso."""
+    if any(data.get(name) for name in _MODEL_FIELDS):
+        models[_effective_model(data)] = _access(data)
+
+
+def _put(data: dict[str, str], model: str, access: ModelAccess) -> None:
+    for name, value in zip(
+        _MODEL_FIELDS, (model, access.api_key, access.api_base), strict=True
+    ):
+        if value:
+            data[name] = value
+        else:
+            data.pop(name, None)
+
+
 class SettingsStore:
     def __init__(self, path: Path) -> None:
         self.path = path
         self._lock = threading.Lock()
-        self._saved = self._read()
+        raw = self._read()
+        self._saved = {
+            k: v for k, v in raw.items() if k in FIELD_BY_NAME and isinstance(v, str) and v
+        }
+        self._models = _read_models(raw.get("llm_models"))
+        # Arquivo de antes da lista: o modelo que já estava salvo entra nela.
+        _remember(self._models, self._saved)
 
-    def _read(self) -> dict[str, str]:
+    def _read(self) -> dict[str, Any]:
         try:
             raw = json.loads(self.path.read_text(encoding="utf-8"))
         except (OSError, ValueError):
             return {}
-        if not isinstance(raw, dict):
-            return {}
-        return {k: v for k, v in raw.items() if k in FIELD_BY_NAME and isinstance(v, str) and v}
+        return raw if isinstance(raw, dict) else {}
 
-    def _write(self, data: dict[str, str]) -> None:
+    def _commit(self, data: dict[str, str], models: dict[str, ModelAccess]) -> None:
+        saved_models = [
+            {"model": model, "api_key": access.api_key, "api_base": access.api_base}
+            for model, access in models.items()
+        ]
+        self._write({**data, "llm_models": saved_models})
+        self._saved, self._models = data, models
+
+    def _write(self, data: dict[str, Any]) -> None:
         self.path.parent.mkdir(parents=True, exist_ok=True)
         tmp = self.path.with_suffix(".tmp")
         # 0600 desde a criação: a chave nunca fica legível por outro usuário da máquina.
@@ -175,11 +276,21 @@ class SettingsStore:
         if name == "llm_api_key":
             env_name = provider_key_env(self.get("llm_model") or "")
         env_value = (os.getenv(env_name) or "").strip() if env_name else ""
+        if name == "llm_api_base" and not self._env_base_applies():
+            env_value = ""
         if env_value:
             return env_value, "ambiente"
         if field.default is not None:
             return field.default, "padrão"
         return None, None
+
+    def _env_base_applies(self) -> bool:
+        """LLM_API_BASE é o servidor do LLM_MODEL do ambiente.
+
+        Com outro provedor escolhido no painel, a chave dele iria parar nesse servidor.
+        """
+        env_model = (os.getenv("LLM_MODEL") or "").strip()
+        return not env_model or _provider(env_model) == _provider(_effective_model(self._saved))
 
     def get(self, name: str) -> str | None:
         return self.resolve(name)[0]
@@ -208,14 +319,131 @@ class SettingsStore:
             else:
                 raise ValueError(f"{field.label}: valor inválido")
         with self._lock:
-            data = dict(self._saved)
+            data, models = dict(self._saved), dict(self._models)
+            before = _effective_model(data)
             for name, value in clean.items():
                 if value is None:
                     data.pop(name, None)
                 else:
                     data[name] = value
-            self._write(data)
-            self._saved = data
+            after = _effective_model(data)
+            if after != before:
+                # A chave é de cada provedor: ao trocar o modelo, a antiga não vai junto.
+                known = models.get(after)
+                if "llm_api_base" not in clean:
+                    same = _provider(after) == _provider(before)
+                    base = known.api_base if known else data.get("llm_api_base") if same else None
+                    data.pop("llm_api_base", None)
+                    if base:
+                        data["llm_api_base"] = base
+                if "llm_api_key" not in clean:
+                    key = self._key_for(models, after, data.get("llm_api_base"))
+                    data.pop("llm_api_key", None)
+                    if key:
+                        data["llm_api_key"] = key
+            if clean.keys() & set(_MODEL_FIELDS):
+                _remember(models, data)
+            self._commit(data, models)
+
+    @staticmethod
+    def _key_for(
+        models: dict[str, ModelAccess], model: str, api_base: str | None
+    ) -> str | None:
+        known = models.get(model)
+        if known and known.api_key and known.api_base == api_base:
+            return known.api_key
+        return _known_key(models, model, api_base)
+
+    # --- Modelos salvos ---
+
+    def save_model(
+        self, model: str, api_key: str | None = None, api_base: str | None = None
+    ) -> str:
+        """Acrescenta ou atualiza um modelo e devolve o nome completo (provedor/modelo).
+
+        Sem `api_key`, fica a chave que ele já tinha ou a de outro modelo do mesmo provedor.
+        """
+        model = _validate(FIELD_BY_NAME["llm_model"], model)
+        key = (
+            _validate(FIELD_BY_NAME["llm_api_key"], api_key)
+            if api_key and api_key.strip()
+            else None
+        )
+        base = (
+            _validate(FIELD_BY_NAME["llm_api_base"], api_base)
+            if api_base and api_base.strip()
+            else None
+        )
+        with self._lock:
+            data, models = dict(self._saved), dict(self._models)
+            if model not in models and len(models) >= MAX_SAVED_MODELS:
+                raise ValueError(f"Limite de {MAX_SAVED_MODELS} modelos salvos. Remova algum.")
+            models[model] = ModelAccess(key or self._key_for(models, model, base), base)
+            if model == _effective_model(data):
+                _put(data, model, models[model])
+            self._commit(data, models)
+        return model
+
+    def activate_model(self, model: str) -> None:
+        with self._lock:
+            data, models = dict(self._saved), dict(self._models)
+            if model not in models:
+                raise ValueError("Este modelo não está na lista.")
+            before = _effective_model(data)
+            if before not in models and (os.getenv("LLM_MODEL") or "").strip():
+                # O modelo que veio do ambiente entra na lista, para dar para voltar a ele.
+                models[before] = ModelAccess(None, self.get("llm_api_base"))
+            _put(data, model, models[model])
+            self._commit(data, models)
+
+    def remove_model(self, model: str) -> None:
+        with self._lock:
+            models = dict(self._models)
+            if model not in models:
+                raise ValueError("Este modelo não está na lista.")
+            if model == _effective_model(self._saved):
+                raise ValueError("Este modelo está em uso. Escolha outro antes de remover.")
+            del models[model]
+            self._commit(dict(self._saved), models)
+
+    def model_access(self, model: str) -> ModelAccess:
+        """Chave e servidor de um modelo salvo, com a variável do provedor como reserva."""
+        access = self._models.get(model, ModelAccess())
+        env_name = provider_key_env(model)
+        env_key = (os.getenv(env_name) or "").strip() if env_name else ""
+        return ModelAccess(access.api_key or env_key or None, access.api_base)
+
+    def has_model(self, model: str) -> bool:
+        return model in self._models
+
+    def secret_values(self) -> list[str]:
+        """Toda chave conhecida, inclusive a dos modelos fora de uso, para tirar de mensagens."""
+        values = [self.get(field.name) for field in FIELDS if field.secret]
+        values += [access.api_key for access in self._models.values()]
+        return [value for value in values if value]
+
+    def models_view(self) -> list[dict[str, Any]]:
+        """Os modelos salvos e o que está em uso, sem nenhuma chave por inteiro."""
+        active = _effective_model(self._saved)
+        names = [*self._models, *([] if active in self._models else [active])]
+        view = []
+        for name in names:
+            access = self.model_access(name)
+            if name == active:
+                access = ModelAccess(self.get("llm_api_key"), self.get("llm_api_base"))
+            manual = _provider(name) == "manual"
+            view.append(
+                {
+                    "model": name,
+                    "active": name == active,
+                    "saved": name in self._models,
+                    "manual": manual,
+                    "ready": manual or bool(access.api_key or access.api_base),
+                    "key": mask(access.api_key) if access.api_key else None,
+                    "api_base": access.api_base,
+                }
+            )
+        return view
 
     def public_view(self) -> list[dict[str, Any]]:
         """O que o painel mostra: valores comuns por inteiro, chaves só mascaradas."""
