@@ -1,3 +1,7 @@
+# SPDX-License-Identifier: MIT
+# Copyright (c) 2026 Vitor Alberto Boarreto
+# Provided "AS IS", without warranty of any kind. See LICENSE.
+
 """Regressões dos padrões de bug conhecidos (docs/LICOES.md).
 
 Cada teste falhava antes da correção.

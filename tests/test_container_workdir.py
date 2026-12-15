@@ -1,3 +1,7 @@
+# SPDX-License-Identifier: MIT
+# Copyright (c) 2026 Vitor Alberto Boarreto
+# Provided "AS IS", without warranty of any kind. See LICENSE.
+
 """Daemon em container: o clone da sandbox precisa estar num caminho que o Docker do host vê."""
 
 import tempfile

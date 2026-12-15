@@ -342,3 +342,5 @@ See [SECURITY.md](SECURITY.md) for full details and vulnerability reporting inst
 Created and maintained by **Vitor Alberto Boarreto** — [@Boarreto](https://github.com/Boarreto).
 
 Distributed under the **MIT** License. See [LICENSE](LICENSE) for details.
+
+> **Disclaimer:** ReproMend is provided **"AS IS"**, without warranty of any kind, express or implied. It runs code written by a language model and can open Pull Requests in your repository: review every change before merging. The authors are not liable for any damage arising from its use.

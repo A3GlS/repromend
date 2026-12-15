@@ -1,5 +1,6 @@
 # SPDX-License-Identifier: MIT
 # Copyright (c) 2026 Vitor Alberto Boarreto
+# Provided "AS IS", without warranty of any kind. See LICENSE.
 
 """Dados de fora (erro em produção, requisição de usuário) no prompt e no PR.
 

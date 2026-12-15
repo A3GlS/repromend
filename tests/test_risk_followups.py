@@ -1,3 +1,7 @@
+# SPDX-License-Identifier: MIT
+# Copyright (c) 2026 Vitor Alberto Boarreto
+# Provided "AS IS", without warranty of any kind. See LICENSE.
+
 """Os cinco riscos que ficaram da revisão de segurança: prompt, alertas, Postgres, fila e PR."""
 
 import os

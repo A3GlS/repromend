@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Vitor Alberto Boarreto
+// Provided "AS IS", without warranty of any kind. See LICENSE.
 //
 // O painel é um HTML só, com o JavaScript inline. Um parêntese a mais quebra a página
 // inteira e nenhum teste Python percebe: este script compila cada <script> e falha se

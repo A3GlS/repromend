@@ -1,5 +1,6 @@
 # SPDX-License-Identifier: MIT
 # Copyright (c) 2026 Vitor Alberto Boarreto
+# Provided "AS IS", without warranty of any kind. See LICENSE.
 """Roda os testes propostos na sandbox e separa o que é bug provado do que é ruído.
 
 Regra do modo proativo: só vira achado o teste que falha na versão do PR por uma asserção

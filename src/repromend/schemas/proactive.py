@@ -1,5 +1,6 @@
 # SPDX-License-Identifier: MIT
 # Copyright (c) 2026 Vitor Alberto Boarreto
+# Provided "AS IS", without warranty of any kind. See LICENSE.
 """Contrato do modo proativo (Etapa 1): o que entra (as mudanças de um PR, por agente) e o
 que sai (o relatório com o que foi provado na sandbox).
 

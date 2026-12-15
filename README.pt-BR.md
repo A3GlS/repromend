@@ -380,3 +380,5 @@ Mais detalhes e como reportar falhas em [SECURITY.md](SECURITY.md).
 Criado e mantido por **Vitor Alberto Boarreto** — [@Boarreto](https://github.com/Boarreto).
 
 Distribuído sob a licença **MIT**. Consulte o arquivo [LICENSE](LICENSE) para mais detalhes.
+
+> **Aviso:** o ReproMend é fornecido **"COMO ESTÁ"** (*AS IS*), sem garantia de nenhum tipo, expressa ou implícita. Ele executa código escrito por um modelo de linguagem e pode abrir Pull Requests no seu repositório: revise cada mudança antes do merge. Os autores não respondem por danos decorrentes do uso.

@@ -1,5 +1,6 @@
 # SPDX-License-Identifier: MIT
 # Copyright (c) 2026 Vitor Alberto Boarreto
+# Provided "AS IS", without warranty of any kind. See LICENSE.
 """Formatação e publicação de relatórios do modo proativo como comentário em Pull Requests."""
 
 import os

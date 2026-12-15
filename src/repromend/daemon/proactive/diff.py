@@ -1,5 +1,6 @@
 # SPDX-License-Identifier: MIT
 # Copyright (c) 2026 Vitor Alberto Boarreto
+# Provided "AS IS", without warranty of any kind. See LICENSE.
 """Extração do diff de um Pull Request agrupado por agente do `agent-scope.yaml`."""
 
 import re

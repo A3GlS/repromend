@@ -1,5 +1,6 @@
 # SPDX-License-Identifier: MIT
 # Copyright (c) 2026 Vitor Alberto Boarreto
+# Provided "AS IS", without warranty of any kind. See LICENSE.
 """Testes da rota `POST /webhooks/github` e do fluxo proativo em segundo plano."""
 
 import hashlib

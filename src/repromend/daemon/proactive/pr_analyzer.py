@@ -1,5 +1,6 @@
 # SPDX-License-Identifier: MIT
 # Copyright (c) 2026 Vitor Alberto Boarreto
+# Provided "AS IS", without warranty of any kind. See LICENSE.
 """Pedido ao modelo no modo proativo: lê o diff do PR com a memória do módulo e propõe
 testes que provariam um bug, se ele existir.
 

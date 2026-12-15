@@ -1,5 +1,6 @@
 # SPDX-License-Identifier: MIT
 # Copyright (c) 2026 Vitor Alberto Boarreto
+# Provided "AS IS", without warranty of any kind. See LICENSE.
 """Ponto de entrada do núcleo do modo proativo: um `PRChangeSet` entra, um
 `ProactiveReport` sai, só com o que foi provado na sandbox."""
 

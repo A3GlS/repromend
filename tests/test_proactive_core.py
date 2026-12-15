@@ -1,3 +1,7 @@
+# SPDX-License-Identifier: MIT
+# Copyright (c) 2026 Vitor Alberto Boarreto
+# Provided "AS IS", without warranty of any kind. See LICENSE.
+
 """Núcleo do modo proativo: só vira achado o que falha no PR e passava antes dele."""
 
 from pathlib import Path
