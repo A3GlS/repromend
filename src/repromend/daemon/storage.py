@@ -68,12 +68,14 @@ class EventStore:
 
     def save_event(self, event: ErrorEvent) -> Path:
         target = self._path(self.events_dir, event.event_id, ".json")
+        # Antes de criar o arquivo: um evento que não serializa não deixa um vazio no disco.
+        text = event.model_dump_json(indent=2)
         # Criação exclusiva ("x"): o `has_event` da rota é só um atalho; dois POSTs com o
         # mesmo event_id ao mesmo tempo passavam os dois por ele e o segundo sobrescrevia
         # o primeiro (ler antes de travar). Aqui só um consegue; o outro recebe
         # FileExistsError.
         with target.open("x", encoding="utf-8") as fh:
-            fh.write(event.model_dump_json(indent=2))
+            fh.write(text)
         return target
 
     def load_event(self, event_id: str) -> ErrorEvent:

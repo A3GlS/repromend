@@ -334,7 +334,7 @@ O daemon também pode receber webhooks de erro direto do Sentry (SaaS ou self-ho
 
 1. Defina `REPROMEND_SENTRY_WEBHOOK_SECRET` no ambiente do daemon com o **Client Secret** da integração no Sentry (sem ela, `POST /ingest/sentry` fica desligada e responde `404`).
 2. Aponte a **Webhook URL** da integração do Sentry para `https://<seu-dominio>/ingest/sentry` e habilite webhooks de erro ou alerta de issue (`Sentry-Hook-Signature` é validada por HMAC-SHA256 sobre o corpo bruto, limitado a 5 MB).
-3. Só eventos que trazem uma exceção com stack trace entram no pipeline; os demais respondem `202 ignored`. Antes de gravar qualquer coisa em disco, o daemon redige cabeçalhos, query e corpo sensíveis, remove credenciais/query de URLs, mascara dados pessoais na mensagem e recusa caminhos absolutos ou com `..`.
+3. Só eventos que trazem uma exceção com stack trace entram no pipeline; os demais respondem `202 ignored`. Antes de gravar qualquer coisa em disco, o daemon redige cabeçalhos, query e corpo sensíveis, remove credenciais/query de URLs, mascara dados pessoais na mensagem e na requisição e recusa caminhos absolutos ou com `..`.
 4. **Exposição na internet:** se o Sentry precisar alcançar o daemon pela internet, exponha **só** `/ingest/sentry` atrás de um proxy reverso com HTTPS — **nunca** exponha `/ui`, `/api/*` nem `/events`.
 
 Todas as variáveis, com os valores padrão, estão em [`.env.example`](.env.example).

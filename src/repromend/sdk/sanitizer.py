@@ -6,7 +6,7 @@ import hashlib
 import re
 from pathlib import Path
 from typing import Any
-from urllib.parse import urlsplit
+from urllib.parse import unquote_plus, urlsplit
 
 DEFAULT_SENSITIVE_KEYS = {
     "password",
@@ -38,14 +38,17 @@ def _normalize_key(key: object) -> str:
     return str(key).lower().replace("-", "_").replace(".", "_").replace(" ", "_")
 
 
-def redact_value(data: Any, extra_keys: set[str] | None = None) -> Any:
-    sensitive = {_normalize_key(k) for k in DEFAULT_SENSITIVE_KEYS | set(extra_keys or set())}
+def _has_sensitive_key(text: object, extra_keys: set[str] | None) -> bool:
+    normalized = _normalize_key(text)
+    keys = DEFAULT_SENSITIVE_KEYS | set(extra_keys or set())
+    return any(_normalize_key(key) in normalized for key in keys)
 
+
+def redact_value(data: Any, extra_keys: set[str] | None = None) -> Any:
     if isinstance(data, dict):
         cleaned: dict[str, Any] = {}
         for key, value in data.items():
-            key_lower = _normalize_key(key)
-            if any(s in key_lower for s in sensitive):
+            if _has_sensitive_key(key, extra_keys):
                 cleaned[key] = "[REDACTED]"
             else:
                 cleaned[key] = redact_value(value, extra_keys)
@@ -55,6 +58,30 @@ def redact_value(data: Any, extra_keys: set[str] | None = None) -> Any:
         return [redact_value(item, extra_keys) for item in data]
 
     return data
+
+
+# Corpo de formulário: "campo=valor&campo=valor", sem espaço nem quebra de linha.
+_FORM_BODY = re.compile(r"[^\s={\[<&]+=[^\s]*")
+
+
+def redact_body(body: Any, extra_keys: set[str] | None = None) -> Any:
+    """`redact_value` para o corpo da requisição, que também pode ser só texto.
+
+    Num formulário, troca o valor dos campos sensíveis. Em qualquer outro texto (JSON
+    cortado pelo limite de tamanho, multipart) não dá para saber onde o valor termina:
+    se ele cita um campo sensível, o corpo inteiro sai.
+    """
+    if not isinstance(body, str):
+        return redact_value(body, extra_keys)
+    if _FORM_BODY.fullmatch(body):
+        pairs = [pair.partition("=") for pair in body.split("&")]
+        return "&".join(
+            f"{name}=[REDACTED]"
+            if _has_sensitive_key(unquote_plus(f"{name}={value}"), extra_keys)
+            else name + sep + value
+            for name, sep, value in pairs
+        )
+    return "[REDACTED]" if _has_sensitive_key(body, extra_keys) else body
 
 
 # Quadros de fora da aplicação (bibliotecas, stdlib) vão sem o caminho absoluto da máquina:
@@ -92,7 +119,8 @@ def strip_url_secrets(text: str) -> str:
 # Dados pessoais que aparecem em mensagens de erro ("cliente joao@x.com não encontrado",
 # "CPF 123.456.789-09 inválido"). A ordem importa: CNPJ antes de CPF, cartão antes de
 # telefone. O IP vem depois de URL/e-mail para não cortar hosts.
-_EMAIL = re.compile(r"[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+")
+# O limite de 64 (o da parte local de um e-mail) evita tempo quadrático em textos longos.
+_EMAIL = re.compile(r"[A-Za-z0-9._%+-]{1,64}@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+")
 _CNPJ = re.compile(r"(?<![\d.])\d{2}\.?\d{3}\.?\d{3}/?\d{4}-?\d{2}(?![\d.])")
 _CPF = re.compile(r"(?<![\d.])\d{3}\.?\d{3}\.?\d{3}-?\d{2}(?![\d.])")
 _CARD = re.compile(r"(?<!\d)(?:\d[ -]?){12,18}\d(?!\d)")
@@ -126,6 +154,20 @@ def mask_personal_data(text: str) -> str:
     text = _CPF.sub("[cpf]", text)
     text = _PHONE.sub("[telefone]", text)
     return _IPV4.sub("[ip]", text)
+
+
+def mask_personal_values(data: Any) -> Any:
+    """`mask_personal_data` em todos os textos de uma estrutura (dicts e listas)."""
+    if isinstance(data, dict):
+        return {key: mask_personal_values(value) for key, value in data.items()}
+    if isinstance(data, list):
+        return [mask_personal_values(item) for item in data]
+    if not isinstance(data, str):
+        return data
+    # Em formulários o "@" vem como "%40": confere também o texto decodificado.
+    decoded = unquote_plus(data)
+    masked = mask_personal_data(decoded)
+    return masked if masked != decoded else data
 
 
 def clean_url(value: object) -> str | None:

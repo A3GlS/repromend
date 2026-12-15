@@ -47,7 +47,7 @@ def verify_sentry_signature(secret: str, raw_body: bytes, signature: str | None)
     if not signature:
         return False
     expected = hmac.new(secret.encode("utf-8"), raw_body, hashlib.sha256).hexdigest()
-    return hmac.compare_digest(signature.strip(), expected)
+    return hmac.compare_digest(signature.strip().encode(), expected.encode())
 
 
 @dataclass(frozen=True)
@@ -135,7 +135,8 @@ def _commit_sha_from_release(release: Any) -> str:
     if not isinstance(release, str):
         raise MalformedPayloadError("Campo 'release' inválido.")
     candidate = release.strip().rsplit("@", 1)[-1].strip()
-    if _GIT_SHA_RE.fullmatch(candidate):
+    # Só dígitos é quase sempre número de build ou data ("20261215"), não um SHA curto.
+    if _GIT_SHA_RE.fullmatch(candidate) and (len(candidate) == 40 or not candidate.isdigit()):
         return candidate.lower()
     return "HEAD"
 
@@ -276,7 +277,10 @@ def _parse_request(raw_event: dict[str, Any]) -> RequestContext | None:
     url = raw_req.get("url")
     if url is not None and not isinstance(url, str):
         raise MalformedPayloadError("Campo 'request.url' inválido.")
-    parts = urlsplit(url) if url else None
+    try:
+        parts = urlsplit(url) if url else None
+    except ValueError:  # "http://[...": a URL está ruim, mas o erro ainda serve
+        parts = None
     path = (parts.path if parts and parts.path else "/")
     url_query = parts.query if parts else ""
 
@@ -289,7 +293,7 @@ def _parse_request(raw_event: dict[str, Any]) -> RequestContext | None:
         if stripped.startswith(("{", "[")):
             try:
                 body = json.loads(stripped)
-            except ValueError:
+            except (ValueError, RecursionError):
                 pass
 
     return RequestContext(

@@ -38,6 +38,11 @@ class ExceptionInfo(BaseModel):
     url: str | None = None
     status_code: int | None = None
 
+    @field_validator("message")
+    @classmethod
+    def _cap_message(cls, value: str) -> str:
+        return value[:MAX_MESSAGE_CHARS]
+
 
 # Limites do que o daemon guarda e manda ao modelo: um evento enorme (de um SDK com
 # defeito ou de quem tem o token) não pode encher o disco nem o prompt.

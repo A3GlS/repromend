@@ -17,6 +17,7 @@ from typing import Any
 
 import litellm
 from fastapi import BackgroundTasks, Depends, FastAPI, HTTPException, Request, Response
+from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
 from pydantic import BaseModel
 
@@ -53,7 +54,13 @@ from repromend.schemas.config import (
     load_scope_config,
 )
 from repromend.schemas.events import ErrorEvent, ExternalDiagnosis
-from repromend.sdk.sanitizer import mask_personal_data, redact_value, strip_url_secrets
+from repromend.sdk.sanitizer import (
+    mask_personal_data,
+    mask_personal_values,
+    redact_body,
+    redact_value,
+    strip_url_secrets,
+)
 
 logger = logging.getLogger("repromend.daemon")
 
@@ -344,9 +351,10 @@ def list_incidents(limit: int = 20) -> dict[str, list[dict[str, Any]]]:
 def sanitize_incoming_event(event: ErrorEvent, *, external_adapter: bool = False) -> ErrorEvent:
     """Redação defensiva na entrada do daemon, antes de gravar qualquer dado em disco.
 
-    Aplica `redact_value` em cabeçalhos, query e corpo da requisição e `strip_url_secrets`
-    na mensagem e nas causas. Para adaptadores externos, mascara também dados pessoais na
-    mensagem — nos eventos do SDK, o valor pode ser necessário para reproduzir o erro.
+    Redige os campos sensíveis de cabeçalhos, query e corpo e tira os segredos das URLs na
+    mensagem e nas causas. Para adaptadores externos, mascara também dados pessoais na
+    mensagem e na requisição; nos eventos do SDK, o valor pode ser necessário para
+    reproduzir o erro.
     """
     message = strip_url_secrets(event.exception_message)
     if external_adapter:
@@ -374,9 +382,16 @@ def sanitize_incoming_event(event: ErrorEvent, *, external_adapter: bool = False
     if request_ctx is not None:
         redacted_headers = redact_value(request_ctx.headers)
         redacted_query = redact_value(request_ctx.query_params)
-        redacted_body = redact_value(request_ctx.body)
+        redacted_body = redact_body(request_ctx.body)
+        path = request_ctx.path
+        if external_adapter:
+            redacted_headers = mask_personal_values(redacted_headers)
+            redacted_query = mask_personal_values(redacted_query)
+            redacted_body = mask_personal_values(redacted_body)
+            path = mask_personal_values(path)
         request_ctx = request_ctx.model_copy(
             update={
+                "path": path,
                 "headers": {str(k): str(v) for k, v in redacted_headers.items()},
                 "query_params": {str(k): str(v) for k, v in redacted_query.items()},
                 "body": redacted_body,
@@ -407,7 +422,12 @@ def enqueue_error_event(
         # do tempo; o SDK gera um uuid novo a cada erro.
         raise HTTPException(status_code=409, detail="event_id já recebido")
     # Redação defensiva sempre antes de triagem, gravação ou enfileiramento.
-    event = sanitize_incoming_event(event, external_adapter=external_adapter)
+    try:
+        event = sanitize_incoming_event(event, external_adapter=external_adapter)
+        event.model_dump_json()
+    except (RecursionError, ValueError):
+        # Corpo aninhado demais ou texto que não é Unicode válido: recusa antes do cooldown.
+        raise HTTPException(status_code=422, detail="Evento com conteúdo inválido.") from None
     config = load_scope_config(SCOPE_FILE)
     agent = match_agent_for_file(event.culprit_file, config)
 
@@ -869,7 +889,8 @@ def _verify_github_signature(secret: str, raw_body: bytes, signature: str | None
     if not signature:
         return False
     expected = "sha256=" + hmac.new(secret.encode("utf-8"), raw_body, hashlib.sha256).hexdigest()
-    return hmac.compare_digest(signature.strip(), expected)
+    # Em bytes: com texto, um caractere fora do ASCII no cabeçalho vira TypeError (500).
+    return hmac.compare_digest(signature.strip().encode(), expected.encode())
 
 
 async def _read_webhook_body(request: Request) -> bytes:
@@ -1037,7 +1058,7 @@ async def github_webhook(request: Request, background_tasks: BackgroundTasks) ->
 
     try:
         payload = json.loads(raw_body.decode("utf-8"))
-    except (UnicodeDecodeError, ValueError):
+    except (ValueError, RecursionError):
         raise HTTPException(status_code=400, detail="Payload JSON inválido.") from None
     if not isinstance(payload, dict):
         raise HTTPException(status_code=400, detail="Payload JSON deve ser um objeto.")
@@ -1130,7 +1151,7 @@ async def ingest_sentry_webhook(
 
     try:
         payload = json.loads(raw_body.decode("utf-8"))
-    except (UnicodeDecodeError, ValueError):
+    except (ValueError, RecursionError):
         raise HTTPException(status_code=422, detail="Payload JSON inválido.") from None
     if not isinstance(payload, dict):
         raise HTTPException(status_code=422, detail="Payload JSON deve ser um objeto.")
@@ -1139,9 +1160,20 @@ async def ingest_sentry_webhook(
         event = _sentry_adapter.parse_event(payload, headers=request.headers)
     except MalformedPayloadError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from None
+    except (ValueError, RecursionError):
+        raise HTTPException(status_code=422, detail="Evento do Sentry inválido.") from None
 
     if event is None:
         return JSONResponse({"status": "ignored"}, status_code=202)
 
-    result = enqueue_error_event(event, background_tasks, external_adapter=True)
+    try:
+        # Fora do event loop: a rota é async e isto lê e grava em disco.
+        result = await run_in_threadpool(
+            enqueue_error_event, event, background_tasks, external_adapter=True
+        )
+    except HTTPException as exc:
+        if exc.status_code != 409:
+            raise
+        # O Sentry manda o mesmo evento como erro e como alerta: repetir não é falha.
+        result = {"status": "duplicate", "event_id": event.event_id}
     return JSONResponse(result, status_code=202)

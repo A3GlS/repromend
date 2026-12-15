@@ -21,6 +21,7 @@ from repromend.sdk.sanitizer import (
     clean_url,
     is_app_frame,
     normalize_path,
+    redact_body,
     redact_value,
     strip_url_secrets,
 )
@@ -166,7 +167,7 @@ class ReproMendMiddleware:
         if raw_body:
             try:
                 parsed_body = json.loads(raw_body.decode("utf-8"))
-            except (UnicodeDecodeError, json.JSONDecodeError):
+            except (UnicodeDecodeError, json.JSONDecodeError, RecursionError):
                 parsed_body = raw_body.decode("utf-8", errors="replace")
 
         request_ctx = RequestContext(
@@ -174,7 +175,7 @@ class ReproMendMiddleware:
             path=scope.get("path", "/"),
             query_params=redact_value(query_params, self.redact_fields),
             headers=redact_value(headers, self.redact_fields),
-            body=redact_value(parsed_body, self.redact_fields),
+            body=redact_body(parsed_body, self.redact_fields),
         )
 
         exc_type = type(exc).__name__
