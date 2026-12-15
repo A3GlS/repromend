@@ -333,3 +333,53 @@ def test_light_and_dark_themes_persist_after_reload(
     panel_page.reload()
     expect(panel_page.locator("html")).to_have_attribute("data-theme", "dark")
     expect(dark_btn).to_have_attribute("aria-checked", "true")
+
+
+def test_provider_icons_render_across_provider_menu_model_list_and_switcher(
+    panel_page: Page,
+    panel_url: str,
+) -> None:
+    """Ícones dos provedores aparecem no menu Provedor, na lista de modelos e no seletor do topo."""
+    panel_page.goto(f"{panel_url}/ui#connections/llm")
+
+    # Menu Provedor (Adicionar modelo): gatilho inicial + todas as 6 opções + troca do ícone.
+    provider_btn = panel_page.locator("#new-provider")
+    expect(
+        provider_btn.locator('.choice-icon .provider-icon[data-provider="gemini"]')
+    ).to_be_visible()
+
+    provider_btn.click()
+    provider_menu = panel_page.locator("#new-provider-menu")
+    expect(provider_menu).to_be_visible()
+    expected = [
+        ("gemini", "gemini"),
+        ("anthropic", "anthropic"),
+        ("openai", "openai"),
+        ("ollama_chat", "ollama_chat"),
+        ("", "other"),
+        ("manual", "manual"),
+    ]
+    for value, icon_key in expected:
+        option = provider_menu.locator(f'.bot-option[data-value="{value}"]')
+        expect(
+            option.locator(f'.bot-opt-icon .provider-icon[data-provider="{icon_key}"]')
+        ).to_be_visible()
+
+    provider_menu.locator('.bot-option[data-value="anthropic"]').click()
+    expect(
+        provider_btn.locator('.choice-icon .provider-icon[data-provider="anthropic"]')
+    ).to_be_visible()
+
+    # Lista de modelos salvos: cada linha mostra o ícone do seu provedor.
+    expect(panel_page.locator("#model-list li .model-badge .provider-icon").first).to_be_visible()
+
+    # Seletor rápido do topo: gatilho com ícone do modelo ativo e opções com ícones + "add".
+    switch_btn = panel_page.locator("#model-switch")
+    expect(switch_btn.locator(".choice-icon .provider-icon")).to_be_visible()
+    switch_btn.click()
+    switch_menu = panel_page.locator("#model-switch-menu")
+    expect(switch_menu).to_be_visible()
+    expect(switch_menu.locator(".bot-option .bot-opt-icon .provider-icon").first).to_be_visible()
+    expect(
+        switch_menu.locator('.bot-option[data-value=""] .provider-icon[data-provider="add"]')
+    ).to_be_visible()
