@@ -60,8 +60,12 @@ def redact_value(data: Any, extra_keys: set[str] | None = None) -> Any:
     return data
 
 
-# Corpo de formulário: "campo=valor&campo=valor", sem espaço nem quebra de linha.
-_FORM_BODY = re.compile(r"[^\s={\[<&]+=[^\s]*")
+def _is_form_body(text: str) -> bool:
+    """Corpo de formulário: "campo=valor&campo=valor", sem espaço nem quebra de linha."""
+    first_name, sep, _ = text.partition("=")
+    if not first_name or not sep or any(char in first_name for char in "{[<&"):
+        return False
+    return not any(char.isspace() for char in text)
 
 
 def redact_body(body: Any, extra_keys: set[str] | None = None) -> Any:
@@ -73,7 +77,7 @@ def redact_body(body: Any, extra_keys: set[str] | None = None) -> Any:
     """
     if not isinstance(body, str):
         return redact_value(body, extra_keys)
-    if _FORM_BODY.fullmatch(body):
+    if _is_form_body(body):
         pairs = [pair.partition("=") for pair in body.split("&")]
         return "&".join(
             f"{name}=[REDACTED]"
