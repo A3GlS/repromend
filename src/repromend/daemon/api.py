@@ -48,6 +48,7 @@ from repromend.schemas.config import (
     load_scope_config,
 )
 from repromend.schemas.events import ErrorEvent, ExternalDiagnosis
+from repromend.sdk.sanitizer import mask_personal_data, redact_value, strip_url_secrets
 
 logger = logging.getLogger("repromend.daemon")
 
@@ -335,14 +336,73 @@ def list_incidents(limit: int = 20) -> dict[str, list[dict[str, Any]]]:
     return {"incidents": event_store.list_recent_outcomes(limit=limit)}
 
 
-def enqueue_error_event(event: ErrorEvent, background_tasks: BackgroundTasks) -> dict[str, str]:
-    """Caminho comum de ingestão: valida id, faz triagem, cooldown, grava e enfileira."""
+def sanitize_incoming_event(event: ErrorEvent, *, external_adapter: bool = False) -> ErrorEvent:
+    """Redação defensiva na entrada do daemon, antes de gravar qualquer dado em disco.
+
+    Aplica `redact_value` em cabeçalhos, query e corpo da requisição e `strip_url_secrets`
+    na mensagem e nas causas. Para adaptadores externos, mascara também dados pessoais na
+    mensagem — nos eventos do SDK, o valor pode ser necessário para reproduzir o erro.
+    """
+    message = strip_url_secrets(event.exception_message)
+    if external_adapter:
+        message = mask_personal_data(message)
+
+    exception_url = (
+        strip_url_secrets(event.exception_url) if event.exception_url is not None else None
+    )
+
+    causes = [
+        cause.model_copy(
+            update={
+                "message": (
+                    mask_personal_data(strip_url_secrets(cause.message))
+                    if external_adapter
+                    else strip_url_secrets(cause.message)
+                ),
+                "url": strip_url_secrets(cause.url) if cause.url is not None else None,
+            }
+        )
+        for cause in event.causes
+    ]
+
+    request_ctx = event.request
+    if request_ctx is not None:
+        redacted_headers = redact_value(request_ctx.headers)
+        redacted_query = redact_value(request_ctx.query_params)
+        redacted_body = redact_value(request_ctx.body)
+        request_ctx = request_ctx.model_copy(
+            update={
+                "headers": {str(k): str(v) for k, v in redacted_headers.items()},
+                "query_params": {str(k): str(v) for k, v in redacted_query.items()},
+                "body": redacted_body,
+            }
+        )
+
+    return event.model_copy(
+        update={
+            "exception_message": message,
+            "exception_url": exception_url,
+            "causes": causes,
+            "request": request_ctx,
+        }
+    )
+
+
+def enqueue_error_event(
+    event: ErrorEvent,
+    background_tasks: BackgroundTasks,
+    *,
+    external_adapter: bool = False,
+) -> dict[str, str]:
+    """Caminho comum de ingestão: valida id, redige na entrada, tria, cooldown e enfileira."""
     if not is_safe_event_id(event.event_id):
         raise HTTPException(status_code=422, detail="event_id inválido")
     if event_store.has_event(event.event_id):
         # Reenviar um event_id já salvo sobrescreveria o incidente e misturaria as linhas
         # do tempo; o SDK gera um uuid novo a cada erro.
         raise HTTPException(status_code=409, detail="event_id já recebido")
+    # Redação defensiva sempre antes de triagem, gravação ou enfileiramento.
+    event = sanitize_incoming_event(event, external_adapter=external_adapter)
     config = load_scope_config(SCOPE_FILE)
     agent = match_agent_for_file(event.culprit_file, config)
 
