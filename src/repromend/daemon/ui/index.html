@@ -321,6 +321,8 @@
       background: color-mix(in srgb, var(--panel) 85%, transparent);
       backdrop-filter: blur(8px);
       flex-wrap: wrap;
+      position: relative;
+      z-index: 30;
     }
 
     .topbar h1 {
@@ -333,14 +335,10 @@
       color: var(--muted);
       font: 12px var(--rm-font-mono);
       display: flex;
-      gap: 16px;
+      gap: 6px 16px;
+      align-items: center;
       flex-wrap: wrap;
       margin-left: auto;
-    }
-
-    .topbar .meta b {
-      color: var(--ink);
-      font-weight: 500;
     }
 
     .bot-pref {
@@ -1279,19 +1277,13 @@
     }
 
     .field input[type=text],
-    .field input[type=password],
-    .field select {
+    .field input[type=password] {
       width: 100%;
       font: inherit;
       padding: 8px 10px;
-      border: 1px solid var(--line);
-      border-radius: 6px;
-      background: var(--bg);
-      color: var(--ink);
     }
 
     .field input:focus-visible,
-    .field select:focus-visible,
     .actions button:focus-visible,
     .tabs button:focus-visible {
       outline: 2px solid var(--accent);
@@ -1370,25 +1362,60 @@
       color: var(--accent);
     }
 
-    .meta label {
+    .meta .switch {
       display: inline-flex;
       align-items: center;
       gap: 6px;
+      min-width: 0;
     }
 
-    .meta select {
-      font: inherit;
-      font-weight: 600;
-      max-width: min(360px, 60vw);
-      padding: 3px 6px;
-      color: var(--ink);
-      background: var(--rm-bg-surface-2);
-      border: 1px solid var(--line);
+    /* Menu de escolha dos formulários e do topo: o mesmo do robô, abrindo para baixo. */
+    .choice .bot-menu {
+      top: calc(100% + 6px);
+      bottom: auto;
+      left: 0;
+      right: auto;
+      min-width: 100%;
+      max-width: min(440px, 86vw);
+      max-height: 300px;
+      overflow-y: auto;
+    }
+
+    .choice .bot-opt-copy {
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .field .choice .bot-trigger {
+      width: 100%;
+      padding: 8px 10px;
       border-radius: var(--rm-radius-sm);
-      cursor: pointer;
+      font: inherit;
     }
 
-    .meta select:focus-visible {
+    .field .choice .bot-option {
+      padding: 8px 10px;
+      font-size: 13px;
+    }
+
+    .meta .choice .bot-trigger {
+      width: auto;
+      max-width: min(360px, 66vw);
+      padding: 5px 8px;
+    }
+
+    .suggestions {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+      margin-top: 6px;
+    }
+
+    .suggestions:empty {
+      display: none;
+    }
+
+    .chip:focus-visible {
       outline: 2px solid var(--accent);
       outline-offset: 1px;
     }
@@ -2324,7 +2351,6 @@
     }
 
     .field input,
-    .field select,
     #auth input {
       border-radius: var(--rm-radius-sm);
       background: var(--rm-bg-surface-2);
@@ -2985,11 +3011,13 @@
       try {
         const info = await getJson("/api/info");
         meta.setAttribute("aria-busy", "false");
+        const focused = meta.contains(document.activeElement);
         meta.replaceChildren(
           modelSwitch(info.models),
           el("span", {}, "repo: ", info.repo_path),
           el("span", {}, "agentes: ", info.agents.join(", ") || "—"),
         );
+        if (focused) document.getElementById("model-switch").focus();
       } catch (_) {
         meta.setAttribute("aria-busy", "false");
         if (meta.querySelector(".skel-meta")) meta.replaceChildren();
@@ -3935,6 +3963,67 @@
     }
 
     let models = [];
+
+    // ---------- Menu de escolha ----------
+
+    const svgIcon = (cls, path, width) => {
+      const box = document.createElement("template");
+      box.innerHTML = `<svg class="${cls}" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="${width}" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${path}"/></svg>`;
+      return box.content.firstChild;
+    };
+
+    // Abrir, fechar e teclado de um menu `listbox`. Usado pelo robô e por `choice()`.
+    function wireMenu(trigger, menu, onPick) {
+      const options = [...menu.querySelectorAll("[role=option]")];
+      const setOpen = (open, focus) => {
+        menu.hidden = !open;
+        trigger.setAttribute("aria-expanded", String(open));
+        if (focus) (open ? options.find((o) => o.getAttribute("aria-selected") === "true") || options[0] : trigger).focus();
+      };
+      trigger.onclick = () => setOpen(menu.hidden, menu.hidden);
+      trigger.onkeydown = (ev) => {
+        if (ev.key !== "ArrowDown" && ev.key !== "ArrowUp") return;
+        ev.preventDefault();
+        setOpen(true, true);
+      };
+      options.forEach((option, index) => {
+        option.onclick = () => { setOpen(false, true); onPick(option.dataset.value); };
+        option.onkeydown = (ev) => {
+          const last = options.length - 1;
+          const next = {
+            ArrowDown: index === last ? 0 : index + 1, ArrowUp: index ? index - 1 : last, Home: 0, End: last,
+          }[ev.key];
+          if (next !== undefined) { ev.preventDefault(); options[next].focus(); }
+          else if (ev.key === "Escape") { ev.preventDefault(); setOpen(false, true); }
+        };
+      });
+      // Fecha ao clicar fora ou sair com Tab.
+      menu.parentElement.addEventListener("focusout", (ev) => {
+        if (!menu.parentElement.contains(ev.relatedTarget)) setOpen(false);
+      });
+    }
+
+    // Lugar do <select>, cuja lista o navegador desenha fora do tema. O valor fica no botão:
+    // `.value` lê, `.choose(valor)` troca sem chamar `onPick`.
+    function choice({ id, label, options, value, onPick }) {
+      const text = el("span", { class: "bot-trigger-text", id: `${id}-text` });
+      const trigger = el("button", {
+        type: "button", class: "bot-trigger", id, "aria-haspopup": "listbox", "aria-expanded": "false",
+        "aria-labelledby": `${label} ${id}-text`, "aria-controls": `${id}-menu`,
+      }, text, svgIcon("bot-chevron", "m4 6 4 4 4-4", 1.75));
+      const menu = el("div", { class: "bot-menu", id: `${id}-menu`, role: "listbox", "aria-labelledby": label, hidden: "" },
+        options.map((o) => el("button", { type: "button", class: "bot-option", role: "option", "data-value": o.value },
+          el("span", { class: "bot-opt-copy" }, o.text), svgIcon("bot-opt-check", "m3.5 8.5 3 3 6-6.5", 2))));
+      trigger.choose = (next) => {
+        trigger.value = next;
+        text.textContent = (options.find((o) => o.value === next) || { text: next }).text;
+        for (const option of menu.children) option.setAttribute("aria-selected", String(option.dataset.value === next));
+      };
+      trigger.choose(value);
+      const box = el("div", { class: "bot-dropdown choice" }, trigger, menu);
+      wireMenu(trigger, menu, (next) => { trigger.choose(next); if (onPick) onPick(next); });
+      return box;
+    }
     let fields = {};
     let settingsFile = "";
 
@@ -3954,8 +4043,12 @@
           el("label", {}, el("span", {}), sourceTag(f)), control);
       }
       if (f.kind === "choice") {
-        control = el("select", { id }, f.choices.map((c) => el("option", { value: c, selected: c === f.value },
-          { masked: "mascarado (padrão)", minimal: "mínimo", full: "completo" }[c] || c)));
+        control = choice({
+          id, label: `${id}-label`, value: f.value,
+          options: f.choices.map((c) => ({
+            value: c, text: { masked: "mascarado (padrão)", minimal: "mínimo", full: "completo" }[c] || c,
+          })),
+        });
       } else {
         control = el("input", {
           id, type: f.secret ? "password" : "text", autocomplete: "off", spellcheck: "false",
@@ -3970,14 +4063,14 @@
           .closest(".conn").querySelector(".result"))
       }, "remover") : null;
       return el("div", { class: "field", "data-name": f.name },
-        el("label", { for: id }, el("span", {}, f.label), el("span", {}, sourceTag(f), " ", clear)), control);
+        el("label", { for: id }, el("span", { id: `${id}-label` }, f.label), el("span", {}, sourceTag(f), " ", clear)), control);
     }
 
     function collect(card) {
       const changes = {};
       for (const node of card.querySelectorAll("[data-name]")) {
         const f = fields[node.dataset.name];
-        const control = node.querySelector("input, select");
+        const control = node.querySelector("input, .bot-trigger");
         if (f.kind === "bool") {
           if (String(control.checked) !== f.value) changes[f.name] = control.checked;
         } else if (f.secret) {
@@ -4131,16 +4224,17 @@
     }
 
     function modelSwitch(list) {
-      const select = el("select", {
-        onchange: (ev) => {
-          if (ev.target.value) { useModel(ev.target.value); return; }
-          ev.target.value = list.find((m) => m.active).model;
+      const inUse = list.find((m) => m.active).model;
+      return el("div", { class: "switch" }, el("span", { id: "model-switch-label" }, "modelo:"), choice({
+        id: "model-switch", label: "model-switch-label", value: inUse,
+        options: [...list.map((m) => ({ value: m.model, text: m.model + (m.ready ? "" : " (falta a chave)") })),
+          { value: "", text: "Adicionar modelo…" }],
+        onPick: (model) => {
+          if (model) { if (model !== inUse) useModel(model); return; }
+          document.getElementById("model-switch").choose(inUse);
           showView("connections", "llm");
         },
-      },
-        list.map((m) => el("option", { value: m.model, selected: m.active }, m.model + (m.ready ? "" : " (falta a chave)"))),
-        el("option", { value: "" }, "Adicionar modelo…"));
-      return el("label", {}, "modelo:", select);
+      }));
     }
 
     function modelRows() {
@@ -4184,7 +4278,7 @@
     // Leva o modelo para o formulário de baixo: salvar com o mesmo nome atualiza a chave.
     function editModel(m) {
       const provider = providerOf(m.model);
-      document.getElementById("new-provider").value = provider.key;
+      document.getElementById("new-provider").choose(provider.key);
       syncModelForm();
       document.getElementById("new-model").value = provider.key ? m.model.slice(provider.key.length + 1) : m.model;
       document.getElementById("new-server").value = m.api_base || "";
@@ -4201,7 +4295,9 @@
       const input = document.getElementById("new-model");
       input.value = "";
       input.placeholder = provider.models[0] || (provider.key ? "nome do modelo" : "provedor/modelo");
-      document.getElementById("new-model-list").replaceChildren(...provider.models.map((m) => el("option", { value: m })));
+      document.getElementById("new-model-list").replaceChildren(...provider.models.map((m) => el("button", {
+        type: "button", class: "chip", onclick: () => { input.value = m; syncKeyHint(); input.focus(); },
+      }, m)));
       const server = document.getElementById("new-server");
       server.value = provider.key === "ollama_chat" ? provider.server : "";
       server.closest(".field").hidden = provider.server === undefined;
@@ -4253,7 +4349,7 @@
     function modelsCard() {
       const box = el("div", { class: "result", role: "status", id: "model-result" });
       const field = (id, label, control, hint) => el("div", { class: "field" },
-        el("label", { for: id }, label), control, hint || null);
+        el("label", { for: id, id: `${id}-label` }, label), control, hint || null);
       const form = el("form", {
         class: "section",
         onsubmit: async (ev) => {
@@ -4264,12 +4360,13 @@
         },
       },
         el("h4", {}, "Adicionar modelo"),
-        field("new-provider", "Provedor", el("select", { id: "new-provider", onchange: syncModelForm },
-          PROVIDERS.map((p) => el("option", { value: p.key }, p.name)))),
-        field("new-model", "Modelo", el("input", {
-          id: "new-model", type: "text", list: "new-model-list", autocomplete: "off", spellcheck: "false", oninput: syncKeyHint,
+        field("new-provider", "Provedor", choice({
+          id: "new-provider", label: "new-provider-label", value: PROVIDERS[0].key, onPick: syncModelForm,
+          options: PROVIDERS.map((p) => ({ value: p.key, text: p.name })),
         })),
-        el("datalist", { id: "new-model-list" }),
+        field("new-model", "Modelo", el("input", {
+          id: "new-model", type: "text", autocomplete: "off", spellcheck: "false", oninput: syncKeyHint,
+        }), el("div", { class: "suggestions", id: "new-model-list", role: "group", "aria-label": "Sugestões de modelo" })),
         field("new-key", "Chave da API", el("input", { id: "new-key", type: "password", autocomplete: "new-password" }),
           el("div", { class: "hint", id: "new-key-hint" })),
         field("new-server", "Servidor (URL)", el("input", {
@@ -4715,23 +4812,11 @@
       corner: "Só no canto",
       off: "Desligado",
     };
-    const botDropdown = document.getElementById("bot-dropdown");
     const botTrigger = document.getElementById("bot-mode");
     const botModeDot = document.getElementById("bot-mode-dot");
     const botModeText = document.getElementById("bot-mode-text");
     const botMenu = document.getElementById("bot-menu");
     const botOptions = [...botMenu.querySelectorAll(".bot-option")];
-
-    function setBotMenuOpen(open, { focusSelected = false, returnFocus = false } = {}) {
-      botMenu.hidden = !open;
-      botTrigger.setAttribute("aria-expanded", String(open));
-      if (open && focusSelected) {
-        const active = botOptions.find((opt) => opt.dataset.value === botMode) || botOptions[0];
-        active.focus();
-      } else if (!open && returnFocus) {
-        botTrigger.focus();
-      }
-    }
 
     function applyBotMode(mode) {
       const next = BOT_MODES.includes(mode) ? mode : "walk";
@@ -4746,45 +4831,7 @@
       Bot.setMode(next);
     }
 
-    botTrigger.onclick = () => setBotMenuOpen(botMenu.hidden);
-    botTrigger.onkeydown = (ev) => {
-      if (ev.key === "ArrowDown" || ev.key === "ArrowUp" || ev.key === "Enter" || ev.key === " ") {
-        ev.preventDefault();
-        setBotMenuOpen(true, { focusSelected: true });
-      } else if (ev.key === "Escape" && !botMenu.hidden) {
-        ev.preventDefault();
-        setBotMenuOpen(false);
-      }
-    };
-    for (const [index, opt] of botOptions.entries()) {
-      opt.onclick = () => {
-        applyBotMode(opt.dataset.value);
-        setBotMenuOpen(false, { returnFocus: true });
-      };
-      opt.onkeydown = (ev) => {
-        if (ev.key === "ArrowDown") {
-          ev.preventDefault();
-          botOptions[(index + 1) % botOptions.length].focus();
-        } else if (ev.key === "ArrowUp") {
-          ev.preventDefault();
-          botOptions[(index - 1 + botOptions.length) % botOptions.length].focus();
-        } else if (ev.key === "Home") {
-          ev.preventDefault();
-          botOptions[0].focus();
-        } else if (ev.key === "End") {
-          ev.preventDefault();
-          botOptions[botOptions.length - 1].focus();
-        } else if (ev.key === "Escape") {
-          ev.preventDefault();
-          setBotMenuOpen(false, { returnFocus: true });
-        } else if (ev.key === "Tab") {
-          setBotMenuOpen(false);
-        }
-      };
-    }
-    document.addEventListener("pointerdown", (ev) => {
-      if (!botMenu.hidden && !botDropdown.contains(ev.target)) setBotMenuOpen(false);
-    });
+    wireMenu(botTrigger, botMenu, applyBotMode);
     applyBotMode(botMode);
 
     document.getElementById("brand-mark").append(drawBot());
